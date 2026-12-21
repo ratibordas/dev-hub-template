@@ -1,0 +1,29 @@
+schema: spec-driven
+skillsScope: project
+context: |
+  Read SPECOPS.md, rules/specops.md and .hub/projects.md from this hub.
+  Use backend-change-safety for server work and frontend-change-safety for UI work before design and again during verification.
+  Use the language of the project and exact public names found in code.
+  Keep secrets, personal data and raw logs out of change files.
+rules:
+  proposal:
+    - Name affected projects, evidence, constraints, acceptance criteria and risk tier.
+    - Explain contract changes and distinguish assumptions from verified facts.
+  specs:
+    - Use SHALL or MUST and concrete WHEN/THEN scenarios with observable results.
+    - Preserve existing scenarios in MODIFIED requirements. Omit frontmatter in deltas.
+  design:
+    - Record trade-offs, rollout compatibility, recovery and relevant ADR links.
+  tasks:
+    - Map each affected layer to the relevant safety checks and document any missing evidence.
+    - Give each task an observable check and identify its project.
+    - Include a cross-project check for shared contracts.
+operations:
+  apply:
+    guidance:
+      - Confirm agreement on behavior changes before coding. Mark tasks after their checks pass.
+      - Record evidence and remaining uncertainty in review.md.
+  archive:
+    guidance:
+      - Verify acceptance in each affected project and resolve incomplete tasks first.
+      - Fill in Purpose on new specs. Validate specs and run node hub.mjs check.

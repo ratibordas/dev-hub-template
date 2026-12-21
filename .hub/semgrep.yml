@@ -1,0 +1,49 @@
+# Offline project policy. Only local rules run on snapshots of edited source files.
+rules:
+  - id: hub-python-verify-tls
+    languages: [python]
+    message: Keep certificate verification enabled for HTTP clients.
+    severity: ERROR
+    pattern-either:
+      - pattern: requests.$CALL(..., verify=False, ...)
+      - pattern: httpx.$CALL(..., verify=False, ...)
+  - id: hub-python-swallowed-error
+    languages: [python]
+    message: Handle unexpected errors instead of silently ignoring them.
+    severity: WARNING
+    pattern: |
+      try:
+          ...
+      except Exception:
+          pass
+  - id: hub-js-tls
+    languages: [javascript, typescript]
+    message: Keep Node TLS verification enabled.
+    severity: ERROR
+    pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
+  - id: hub-js-only
+    languages: [javascript, typescript]
+    message: Remove focused tests before completing the change.
+    severity: WARNING
+    pattern-either:
+      - pattern: test.only(...)
+      - pattern: describe.only(...)
+      - pattern: it.only(...)
+  - id: hub-go-tls
+    languages: [go]
+    message: Use the normal TLS certificate verification policy.
+    severity: ERROR
+    pattern: 'tls.Config{..., InsecureSkipVerify: true, ...}'
+  - id: hub-go-ignored-error
+    languages: [go]
+    message: Return a real error when the function failed.
+    severity: WARNING
+    patterns:
+      - pattern-inside: |
+          func $F(...) error {
+            ...
+          }
+      - pattern: |
+          if err != nil {
+            return nil
+          }

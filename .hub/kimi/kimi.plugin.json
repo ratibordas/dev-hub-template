@@ -1,0 +1,23 @@
+{
+  "name": "dev-hub-334bcb536621982b",
+  "version": "1.0.0",
+  "description": "Dev Hub · проверки только в привязанном локальном хабе",
+  "hooks": [
+    {
+      "event": "SessionStart",
+      "command": "node ./run.mjs start 334bcb536621982b39a63fc14c96ff633436a752858568e9062338387e4c780c",
+      "timeout": 10
+    },
+    {
+      "event": "PostToolUse",
+      "matcher": "^(Write|Edit)$",
+      "command": "node ./run.mjs edit 334bcb536621982b39a63fc14c96ff633436a752858568e9062338387e4c780c",
+      "timeout": 120
+    },
+    {
+      "event": "Stop",
+      "command": "node ./run.mjs finish 334bcb536621982b39a63fc14c96ff633436a752858568e9062338387e4c780c",
+      "timeout": 10
+    }
+  ]
+}

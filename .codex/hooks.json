@@ -1,0 +1,38 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -f .hub/config.json ]; then node ./hub.mjs hook start; fi",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -f .hub/config.json ]; then node ./hub.mjs hook edit; fi",
+            "timeout": 120
+          }
+        ],
+        "matcher": "^(apply_patch|Edit|Write)$"
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -f .hub/config.json ]; then node ./hub.mjs hook finish; fi",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

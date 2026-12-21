@@ -1,0 +1,38 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/hub.mjs\" hook start",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/hub.mjs\" hook edit",
+            "timeout": 120
+          }
+        ],
+        "matcher": "^(Edit|MultiEdit|Write|NotebookEdit)$"
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/hub.mjs\" hook finish",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

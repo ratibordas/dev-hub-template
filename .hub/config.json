@@ -1,0 +1,22 @@
+{
+  "projects": ["."],
+  "depth": 3,
+  "claude": true,
+  "gemini": true,
+  "qwen": true,
+  "antigravity": true,
+  "kimi": true,
+  "autoSync": true,
+  "autoCheck": true,
+  "checks": {
+    "lint": true,
+    "types": true,
+    "tests": true,
+    "gitleaks": true,
+    "semgrep": true
+  },
+  "reviews": {
+    "cloudflare": true,
+    "gstack": true
+  }
+}

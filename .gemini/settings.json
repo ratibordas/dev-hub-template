@@ -1,0 +1,38 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${GEMINI_PROJECT_DIR}/hub.mjs\" hook start gemini",
+            "timeout": 10000
+          }
+        ]
+      }
+    ],
+    "AfterTool": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${GEMINI_PROJECT_DIR}/hub.mjs\" hook edit gemini",
+            "timeout": 120000
+          }
+        ],
+        "matcher": "^(write_file|replace)$"
+      }
+    ],
+    "AfterAgent": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${GEMINI_PROJECT_DIR}/hub.mjs\" hook finish gemini",
+            "timeout": 10000
+          }
+        ]
+      }
+    ]
+  }
+}
