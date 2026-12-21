@@ -20,10 +20,10 @@ const extensions = new Set([
 export const semgrepBin = () => binary('semgrep', [join(managed, 'bin')])
 
 // Run outside the project. Project ignore files, rule config and real file names are never imported.
-export function semgrepTask(home, snapshots) {
+export function semgrepTask(home, snapshots, lookup) {
   const files = snapshots.filter(({ file }) => extensions.has(extname(file)))
   if (!files.length) return
-  const bin = semgrepBin()
+  const bin = lookup ? lookup('semgrep') : semgrepBin()
   const rules = readFileSync(join(home, '.hub/semgrep.yml'))
   return {
     label: 'semgrep',
@@ -71,7 +71,11 @@ export function semgrepTask(home, snapshots) {
         const line = Number.isInteger(first.start?.line) ? ' · строка ' + first.start.line : ''
         return [
           'FAIL',
-          id + ' · совпадений ' + report.results.length + (file ? ' · файл №' + file.index : '') + line,
+          id +
+            ' · совпадений ' +
+            report.results.length +
+            (file ? ' · файл №' + file.index : '') +
+            line,
         ]
       }
       if (code !== 0 || report.errors.length) return ['FAIL', 'ошибка проверки файлов или правил']

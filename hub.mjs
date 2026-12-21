@@ -1,3 +1,4 @@
+import { portable } from './.hub/paths.mjs'
 import {
   tools,
   antigravityConfig,
@@ -75,13 +76,15 @@ const mapFile = '.hub/projects.md'
 function targetPath(path) {
   if (stat(path)?.isSymbolicLink()) throw Error('Каталог назначения является ссылкой')
   if (stat(path)) return realpathSync(path)
+  if (dirname(path) === path) throw Error('Unavailable drive or root')
   return join(targetPath(dirname(path)), basename(path))
 }
 
 function safePath(root, name) {
   let file = root
   for (const part of name.split('/')) {
-    if (!part || part === '.' || part === '..') throw Error('Некорректный путь ' + name)
+    if (!part || part === '.' || part === '..' || part.includes('\\'))
+      throw Error('Некорректный путь ' + name)
     file = join(file, part)
     if (stat(file)?.isSymbolicLink()) throw Error('Ссылка в пути назначения ' + name)
   }
@@ -184,10 +187,22 @@ const clients = {
   },
 }
 
-function hookGroup(id, args, seconds = args.startsWith('edit') ? 120 : 10) {
+function hookGroup(id, args, seconds = args.startsWith('edit') ? 120 : 10, legacy = false) {
   const client = clients[id]
   let command
-  if (id === 'codex')
+  if (!legacy) {
+    // Resolve the client's directory inside Node. The command also runs in cmd and PowerShell.
+    const base =
+      id === 'codex'
+        ? 'process.cwd()'
+        : 'process.env.' + id.toUpperCase() + '_PROJECT_DIR || process.cwd()'
+    const launch =
+      'const root=' +
+      base +
+      ";if(require('node:fs').existsSync(root+'/.hub/config.json'))import(require('node:url').pathToFileURL(root+'/hub.mjs').href)"
+    command = 'node -e "' + launch + '" hub.mjs hook ' + args
+    if (id === 'gemini' || id === 'qwen') command += ' ' + id
+  } else if (id === 'codex')
     command = 'if [ -f .hub/config.json ]; then node ./hub.mjs hook ' + args + '; fi'
   else if (id === 'claude') command = 'node "$CLAUDE_PROJECT_DIR/hub.mjs" hook ' + args
   else command = 'node ' + client.script + ' hook ' + args + ' ' + id
@@ -228,17 +243,26 @@ function mergeHooks(raw, id, before) {
         continue
     }
     changed = true
-    const legacy = [
-      hookGroup(id, args, 10),
-      hookGroup(id, [args, ...before].join(' '), 10),
-      hookGroup(id, [args, ...before].join(' '), 120),
-    ]
-    const index =
-      args === 'edit' && (id === 'codex' || id === 'claude')
-        ? groups.findIndex((g) => legacy.some((old) => isDeepStrictEqual(g, old)))
-        : -1
-    if (index !== -1) groups[index] = group
-    else {
+    const legacy = [hookGroup(id, args, undefined, true)]
+    if (args === 'edit' && ['codex', 'claude'].includes(id)) {
+      for (const old of [true, false]) {
+        legacy.push(hookGroup(id, args, 10, old))
+        for (const timeout of [10, 120])
+          legacy.push(hookGroup(id, [args, ...before].join(' '), timeout, old))
+      }
+    }
+    const index = groups.findIndex((g) =>
+      legacy.some((old) => {
+        if (id === 'qwen' && typeof g.hooks?.[0]?.enabled === 'boolean')
+          old.hooks[0].enabled = g.hooks[0].enabled
+        return isDeepStrictEqual(g, old)
+      }),
+    )
+    if (index !== -1) {
+      if (id === 'qwen' && typeof groups[index].hooks[0].enabled === 'boolean')
+        group.hooks[0].enabled = groups[index].hooks[0].enabled
+      groups[index] = group
+    } else {
       if (
         groups.some((g) =>
           g.hooks?.some(
@@ -290,7 +314,7 @@ function plan(root, init, options, warnings) {
   if (init) {
     config.projects = config.projects.map((project) => {
       const path = resolve(root, project)
-      return relative(root, stat(path) ? realpathSync(path) : path) || '.'
+      return portable(relative(root, stat(path) ? realpathSync(path) : path)) || '.'
     })
   }
   if (init || (options.settings && !isDeepStrictEqual(config, JSON.parse(configText))))
@@ -311,6 +335,8 @@ function plan(root, init, options, warnings) {
   const base = [
     'hub.mjs',
     '.hub/profiles.mjs',
+    '.hub/paths.mjs',
+    '.hub/docker.mjs',
     '.hub/clients.mjs',
     ...(config.kimi ? ['.hub/kimi/run.mjs'] : []),
     '.hub/checks.mjs',
@@ -497,7 +523,7 @@ function changedFiles(input) {
     return files
   }
   let current
-  for (const line of String(input.command ?? input.patch ?? input.input ?? '').split('\n')) {
+  for (const line of String(input.command ?? input.patch ?? input.input ?? '').split(/\r?\n/)) {
     const header = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to):\s*(.+)$/.exec(line)
     if (header) {
       current = header[1]
@@ -624,7 +650,11 @@ async function hook([action, ...files]) {
     edited.push(file)
     let dir = dirname(file)
     while (!byDirectory.has(dir) && dir !== dirname(dir)) dir = dirname(dir)
-    for (const hint of editHints(relative(dir, file), byDirectory.get(dir) ?? [], edits.get(path)))
+    for (const hint of editHints(
+      portable(relative(dir, file)),
+      byDirectory.get(dir) ?? [],
+      edits.get(path),
+    ))
       relevant.add(hint)
   }
   const pending = verify ? null : queueReview(home, event, config, edited)
@@ -642,7 +672,7 @@ async function hook([action, ...files]) {
     notes.push(
       'Изменился манифест. При включённом autoSync карта обновится при следующем старте сессии.',
     )
-  if (paths.some((p) => /(?:^|\/)openspec\/changes\//.test(p)))
+  if (paths.some((p) => /(?:^|\/)openspec\/changes\//.test(portable(p))))
     notes.push('Перед завершением спецификации проверь openspec validate <id> --strict.')
   notes.push(...relevant, securityGuide, ...result.lines)
   if (result.failed || result.incomplete)

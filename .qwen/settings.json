@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${QWEN_PROJECT_DIR}/hub.mjs\" hook start qwen",
+            "command": "node -e \"const root=process.env.QWEN_PROJECT_DIR || process.cwd();if(require('node:fs').existsSync(root+'/.hub/config.json'))import(require('node:url').pathToFileURL(root+'/hub.mjs').href)\" hub.mjs hook start qwen",
             "timeout": 10
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${QWEN_PROJECT_DIR}/hub.mjs\" hook edit qwen",
+            "command": "node -e \"const root=process.env.QWEN_PROJECT_DIR || process.cwd();if(require('node:fs').existsSync(root+'/.hub/config.json'))import(require('node:url').pathToFileURL(root+'/hub.mjs').href)\" hub.mjs hook edit qwen",
             "timeout": 120
           }
         ],
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${QWEN_PROJECT_DIR}/hub.mjs\" hook finish qwen",
+            "command": "node -e \"const root=process.env.QWEN_PROJECT_DIR || process.cwd();if(require('node:fs').existsSync(root+'/.hub/config.json'))import(require('node:url').pathToFileURL(root+'/hub.mjs').href)\" hub.mjs hook finish qwen",
             "timeout": 10
           }
         ]

@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/hub.mjs\" hook start",
+            "command": "node -e \"const root=process.env.CLAUDE_PROJECT_DIR || process.cwd();if(require('node:fs').existsSync(root+'/.hub/config.json'))import(require('node:url').pathToFileURL(root+'/hub.mjs').href)\" hub.mjs hook start",
             "timeout": 10
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/hub.mjs\" hook edit",
+            "command": "node -e \"const root=process.env.CLAUDE_PROJECT_DIR || process.cwd();if(require('node:fs').existsSync(root+'/.hub/config.json'))import(require('node:url').pathToFileURL(root+'/hub.mjs').href)\" hub.mjs hook edit",
             "timeout": 120
           }
         ],
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/hub.mjs\" hook finish",
+            "command": "node -e \"const root=process.env.CLAUDE_PROJECT_DIR || process.cwd();if(require('node:fs').existsSync(root+'/.hub/config.json'))import(require('node:url').pathToFileURL(root+'/hub.mjs').href)\" hub.mjs hook finish",
             "timeout": 10
           }
         ]

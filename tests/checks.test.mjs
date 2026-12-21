@@ -1,3 +1,4 @@
+import { shell } from './shell.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -13,13 +14,13 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, dirname, resolve } from 'node:path'
+import { join, dirname, resolve, delimiter } from 'node:path'
 import { binary, runChecks } from '../.hub/runner.mjs'
 import { randomBytes } from 'node:crypto'
 
 const cli = resolve(import.meta.dirname, '../hub.mjs')
 const sandbox = process.platform === 'darwin' ? '/usr/bin/sandbox-exec' : '/usr/bin/bwrap'
-const isolated = { skip: !existsSync(sandbox) }
+const isolated = { skip: process.env.DEV_HUB_RUNNER === 'docker' || !existsSync(sandbox) }
 function fixture(t) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'qa hub ')))
   t.after(() => rmSync(base, { recursive: true, force: true }))
@@ -39,7 +40,7 @@ function fixture(t) {
     ...process.env,
     CLAUDE_PROJECT_DIR: root,
     UNSAFE_PARENT_VALUE: 'do not inherit',
-    PATH: join(base, 'bin') + ':' + process.env.PATH,
+    PATH: join(base, 'bin') + delimiter + process.env.PATH,
   }
   function run(cmd, args, options = {}) {
     const result = spawnSync(cmd, args, { env, cwd: root, encoding: 'utf8', ...options })
@@ -54,7 +55,14 @@ function fixture(t) {
     const group = JSON.parse(read(claude ? '.claude/settings.json' : '.codex/hooks.json')).hooks[
       event
     ].at(-1)
-    const out = run('/bin/sh', ['-c', group.hooks[0].command], { input: JSON.stringify(data) })
+    const result = shell(group.hooks[0].command, {
+      cwd: root,
+      env,
+      input: JSON.stringify(data),
+      encoding: 'utf8',
+    })
+    assert.equal(result.status, 0, result.stderr)
+    const out = result.stdout
     return out ? JSON.parse(out) : {}
   }
   function edit(...files) {
@@ -63,8 +71,8 @@ function fixture(t) {
       ...files.map((p) => '*** Update File: ' + p),
       '*** End Patch',
     ].join('\n')
-    return hook('PostToolUse', { tool_name: 'apply_patch', tool_input: { command } }).hookSpecificOutput
-      .additionalContext
+    return hook('PostToolUse', { tool_name: 'apply_patch', tool_input: { command } })
+      .hookSpecificOutput.additionalContext
   }
   return { root, put, path, stub, read, init, run, hook, edit }
 }
@@ -100,7 +108,10 @@ test(
     const { put, init, stub, edit, path } = fixture(t)
     put(
       'web/package.json',
-      JSON.stringify({ dependencies: { next: '16' }, scripts: { test: 'exit 72', lint: 'exit 72' } }),
+      JSON.stringify({
+        dependencies: { next: '16' },
+        scripts: { test: 'exit 72', lint: 'exit 72' },
+      }),
     )
     put('web/src/tsconfig.json', '{}')
     put('web/src/a b.tsx')
@@ -132,7 +143,12 @@ test(
       stub('api/.venv/bin/' + tool, "if(args.at(-1)!=='./app/users.py')process.exit(7)")
     stub('api/.venv/bin/pytest', "if(args.at(-1)!=='./tests/app/test_users.py')process.exit(8)")
     init()
-    const output = edit('web/src/a b.tsx', 'api/app/users.py', 'web/src/-flag.ts', 'web/src/a b.tsx')
+    const output = edit(
+      'web/src/a b.tsx',
+      'api/app/users.py',
+      'web/src/-flag.ts',
+      'web/src/a b.tsx',
+    )
     for (const name of ['eslint', 'tsc', 'vitest related', 'ruff', 'ruff S', 'mypy', 'pytest'])
       assert.ok(output.includes('OK · ' + name), output)
     assert.doesNotMatch(output, /FAIL|HIDDEN_TEST_OUTPUT|go vet|eslint ×/)
@@ -166,30 +182,34 @@ test(
   },
 )
 
-test('Go targets the changed package, no tests is a skip and gofmt differences fail', isolated, (t) => {
-  const { put, init, stub, edit } = fixture(t)
-  put('server/go.mod', 'module example.test')
-  put('server/pkg/a.go')
-  put('server/pkg/b.go')
-  stub('../bin/gofmt', "console.log('pkg/a.go')")
-  stub(
-    '../bin/go',
-    "if(args.at(-1)!=='./pkg'||args.includes('./...'))process.exit(1);if(args[0]==='test') console.log('[no test files]')",
-  )
-  init()
-  const out = edit('server/pkg/a.go', 'server/pkg/b.go')
-  assert.match(out, /FAIL · gofmt/)
-  assert.match(out, /OK · go vet/)
-  assert.match(out, /SKIP · go test \.\/pkg/)
-})
+test(
+  'Go targets the changed package, no tests is a skip and gofmt differences fail',
+  isolated,
+  (t) => {
+    const { put, init, stub, edit } = fixture(t)
+    put('server/go.mod', 'module example.test')
+    put('server/pkg/a.go')
+    put('server/pkg/b.go')
+    stub('../bin/gofmt', "console.log('pkg/a.go')")
+    stub(
+      '../bin/go',
+      "if(args.at(-1)!=='./pkg'||args.includes('./...'))process.exit(1);if(args[0]==='test') console.log('[no test files]')",
+    )
+    init()
+    const out = edit('server/pkg/a.go', 'server/pkg/b.go')
+    assert.match(out, /FAIL · gofmt/)
+    assert.match(out, /OK · go vet/)
+    assert.match(out, /SKIP · go test \.\/pkg/)
+  },
+)
 
 test('unknown, linked, oversize and out-of-scope inputs never start a project tool', (t) => {
   const { put, init, path, edit, read } = fixture(t)
   put('web/package.json', '{}')
   put('web/src/large.js', 'a'.repeat(1048577))
   put('../outside.js')
-  symlinkSync(path('../outside.js'), path('web/link.js'))
-  symlinkSync(path('../'), path('web/alias'))
+  if (process.platform !== 'win32') symlinkSync(path('../outside.js'), path('web/link.js'))
+  symlinkSync(path('../'), path('web/alias'), 'junction')
   init()
   const result = edit(
     'web/link.js',
@@ -201,7 +221,10 @@ test('unknown, linked, oversize and out-of-scope inputs never start a project to
   assert.match(result, /SKIP/)
   assert.doesNotMatch(result, /gitleaks|eslint/)
   put('web/app.js')
-  put('.hub/config.json', JSON.stringify({ ...JSON.parse(read('.hub/config.json')), autoCheck: false }))
+  put(
+    '.hub/config.json',
+    JSON.stringify({ ...JSON.parse(read('.hub/config.json')), autoCheck: false }),
+  )
   assert.match(edit('web/app.js'), /отключены/)
 })
 
@@ -270,7 +293,8 @@ for (const [client, event, tool, entry, unit] of [
     assert.match(read(entry), /AGENTS\.md/)
     const accept = new RegExp(groups[event][0].matcher)
     for (const name of [tool, 'write_file']) assert.ok(accept.test(name))
-    for (const name of ['read_file', 'run_shell_command', 'other_' + tool]) assert.ok(!accept.test(name))
+    for (const name of ['read_file', 'run_shell_command', 'other_' + tool])
+      assert.ok(!accept.test(name))
     const invoke = (command, data) => {
       const result = run('/bin/sh', ['-c', command], {
         env: {

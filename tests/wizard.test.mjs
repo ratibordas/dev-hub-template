@@ -1,3 +1,4 @@
+import { shell } from './shell.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -31,13 +32,17 @@ function setup(t) {
     return cmd.stdout
   }
   const wizard = (answers, apply = true) =>
-    JSON.parse(run(['wizard', root, '--json', ...(apply ? ['--apply'] : [])], JSON.stringify(answers)))
+    JSON.parse(
+      run(['wizard', root, '--json', ...(apply ? ['--apply'] : [])], JSON.stringify(answers)),
+    )
   function hook(id, event, fields = {}) {
-    const config = JSON.parse(read(id === 'codex' ? '.codex/hooks.json' : '.' + id + '/settings.json'))
+    const config = JSON.parse(
+      read(id === 'codex' ? '.codex/hooks.json' : '.' + id + '/settings.json'),
+    )
     assert.equal(config.hooks[event].length, 1)
     const group = config.hooks[event][0]
     if (event === 'Stop' || event === 'AfterAgent') assert.equal(group.matcher, undefined)
-    const cmd = spawnSync('/bin/sh', ['-c', group.hooks[0].command], {
+    const cmd = shell(group.hooks[0].command, {
       cwd: root,
       encoding: 'utf8',
       env: {
@@ -56,7 +61,12 @@ function setup(t) {
 }
 test('wizard preview and cancellation are read-only, project settings and OpenSpec survive', (t) => {
   const { root, path, read, run, wizard } = setup(t)
-  const selected = { agents: ['qwen', 'gemini'], depth: 2, checks: ['semgrep'], reviews: ['gstack'] }
+  const selected = {
+    agents: ['qwen', 'gemini'],
+    depth: 2,
+    checks: ['semgrep'],
+    reviews: ['gstack'],
+  }
   assert.equal(wizard(selected, false).applied, false)
   assert.ok(!existsSync(root))
   assert.match(run(['wizard', root], 'q\n'), /Отменено/)
@@ -122,56 +132,65 @@ test('step-by-step wizard installs a single client with a sibling project', (t) 
   assert.ok(!existsSync(path('.qwen')))
 })
 for (const id of ['codex', 'claude', 'gemini', 'qwen']) {
-  test(id + ' schedules one same-session review per edit batch, never loops or leaks content', (t) => {
-    const { wizard, hook, path, read } = setup(t)
-    wizard({ checks: [] })
-    const gemini = id === 'gemini'
-    const finished = gemini ? 'AfterAgent' : 'Stop'
-    const after = gemini ? 'AfterTool' : 'PostToolUse'
-    const changes =
-      id === 'codex'
-        ? {
-            tool_name: 'apply_patch',
-            tool_input: { command: '*** Update File: file.ts\n+PRIVATE_CANARY' },
-          }
-        : {
-            tool_name: id === 'claude' ? 'Write' : 'write_file',
-            tool_input: { file_path: 'file.ts', content: 'PRIVATE_CANARY' },
-          }
-    writeFileSync(path('file.ts'), 'PRIVATE_CANARY')
-    assert.deepEqual(hook(id, finished), {})
-    hook(id, after, { ...changes, tool_response: { error: 'write failed' } })
-    assert.deepEqual(hook(id, finished), {})
-    for (let i = 0; i < 2; i++)
-      assert.match(hook(id, after, changes).hookSpecificOutput.additionalContext, /gstack-review/)
-    assert.deepEqual(hook(id, finished, { session_id: 'someone-else' }), {})
-    const out = hook(id, finished)
-    assert.equal(out.decision, gemini ? 'deny' : 'block')
-    assert.match(out.reason, /cloudflare-security-audit/)
-    assert.match(out.reason, /gstack-review/)
-    assert.doesNotMatch(JSON.stringify(out), /PRIVATE_CANARY|file\.ts/)
-    assert.deepEqual(hook(id, finished), {})
-    hook(id, after, changes)
-    assert.deepEqual(hook(id, finished, { stop_hook_active: true }), {})
-    assert.deepEqual(hook(id, finished), {})
-    wizard({ reviews: ['cloudflare'] })
-    hook(id, after, changes)
-    const single = hook(id, finished)
-    assert.match(single.reason, /cloudflare-security-audit/)
-    assert.doesNotMatch(single.reason, /gstack-review/)
-    wizard({ autoCheck: false })
-    hook(id, after, changes)
-    assert.deepEqual(hook(id, finished), {})
-    assert.match(read('.agents/skills/cloudflare-security-audit/LICENSE'), /Cloudflare/)
-    assert.match(read('.agents/skills/gstack-review/LICENSE'), /Garry Tan/)
-  })
+  test(
+    id + ' schedules one same-session review per edit batch, never loops or leaks content',
+    (t) => {
+      const { wizard, hook, path, read } = setup(t)
+      wizard({ checks: [] })
+      const gemini = id === 'gemini'
+      const finished = gemini ? 'AfterAgent' : 'Stop'
+      const after = gemini ? 'AfterTool' : 'PostToolUse'
+      const changes =
+        id === 'codex'
+          ? {
+              tool_name: 'apply_patch',
+              tool_input: { command: '*** Update File: file.ts\n+PRIVATE_CANARY' },
+            }
+          : {
+              tool_name: id === 'claude' ? 'Write' : 'write_file',
+              tool_input: { file_path: 'file.ts', content: 'PRIVATE_CANARY' },
+            }
+      writeFileSync(path('file.ts'), 'PRIVATE_CANARY')
+      assert.deepEqual(hook(id, finished), {})
+      hook(id, after, { ...changes, tool_response: { error: 'write failed' } })
+      assert.deepEqual(hook(id, finished), {})
+      for (let i = 0; i < 2; i++)
+        assert.match(hook(id, after, changes).hookSpecificOutput.additionalContext, /gstack-review/)
+      assert.deepEqual(hook(id, finished, { session_id: 'someone-else' }), {})
+      const out = hook(id, finished)
+      assert.equal(out.decision, gemini ? 'deny' : 'block')
+      assert.match(out.reason, /cloudflare-security-audit/)
+      assert.match(out.reason, /gstack-review/)
+      assert.doesNotMatch(JSON.stringify(out), /PRIVATE_CANARY|file\.ts/)
+      assert.deepEqual(hook(id, finished), {})
+      hook(id, after, changes)
+      assert.deepEqual(hook(id, finished, { stop_hook_active: true }), {})
+      assert.deepEqual(hook(id, finished), {})
+      wizard({ reviews: ['cloudflare'] })
+      hook(id, after, changes)
+      const single = hook(id, finished)
+      assert.match(single.reason, /cloudflare-security-audit/)
+      assert.doesNotMatch(single.reason, /gstack-review/)
+      wizard({ autoCheck: false })
+      hook(id, after, changes)
+      assert.deepEqual(hook(id, finished), {})
+      assert.match(read('.agents/skills/cloudflare-security-audit/LICENSE'), /Cloudflare/)
+      assert.match(read('.agents/skills/gstack-review/LICENSE'), /Garry Tan/)
+    },
+  )
 }
 test('only selected groups run and skipped analyzers are not reported as success', (t) => {
   const { wizard, path, hook } = setup(t)
   wizard({ reviews: [], checks: [] })
   writeFileSync(path('app.py'), 'print(42)')
-  const out = hook('claude', 'PostToolUse', { tool_name: 'Write', tool_input: { file_path: 'app.py' } })
-  assert.doesNotMatch(out.hookSpecificOutput.additionalContext, /semgrep|gitleaks|ruff|gstack-review/)
+  const out = hook('claude', 'PostToolUse', {
+    tool_name: 'Write',
+    tool_input: { file_path: 'app.py' },
+  })
+  assert.doesNotMatch(
+    out.hookSpecificOutput.additionalContext,
+    /semgrep|gitleaks|ruff|gstack-review/,
+  )
   const task = semgrepTask(home, [{ file: 'a.ts', index: 1, input: 'a' }])
   assert.equal(task.result(0, '{}')[0], 'FAIL')
   assert.equal(task.result(0, '{"results":[],"errors":[],"paths":{"scanned":[]}}')[0], 'SKIP')

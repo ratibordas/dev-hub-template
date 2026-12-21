@@ -1,10 +1,11 @@
+import { portable, inside } from './paths.mjs'
+import { containerTools } from './docker.mjs'
 import { semgrepTask } from './semgrep.mjs'
 import { lstatSync, readFileSync, realpathSync } from 'node:fs'
-import { basename, dirname, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve, posix } from 'node:path'
 import { binary, runChecks } from './runner.mjs'
 
 const stat = (path) => lstatSync(path, { throwIfNoEntry: false })
-const inside = (base, path) => path === base || path.startsWith(base + '/')
 const unique = (values) => [...new Set(values)]
 const cleanFile = (p) => stat(p)?.isFile() && realpathSync(p) === p
 const js = /\.[cm]?[jt]sx?$/
@@ -12,6 +13,7 @@ const jsTest = /(\.(test|spec)\.[cm]?[jt]sx?$|\/__tests__\/)/
 const pyTest = /(^|\/)(tests?|test_[^/]+|[^/]+_test)\.py$/
 
 function pythonTests(files, has, django) {
+  const { dirname, join } = posix
   const tests = []
   for (const file of files) {
     if (pyTest.test(file)) {
@@ -39,7 +41,7 @@ function pythonTests(files, has, django) {
   return unique(tests)
 }
 
-function planModule({ cwd, root, keys, files, ancestors }, tasks, checks) {
+function planModule({ cwd, root, keys, files, ancestors }, tasks, checks, lookup) {
   const has = (name) => cleanFile(join(cwd, name))
   const add = (label, bin, args, kind, skip, cache) => {
     const category = /^(mypy|pyright|tsc|cargo check)/.test(label)
@@ -50,12 +52,12 @@ function planModule({ cwd, root, keys, files, ancestors }, tasks, checks) {
     if (checks[category] !== false) tasks.push({ label, bin, args, kind, skip, cwd, root, cache })
   }
   const local = (name) =>
-    binary(
+    lookup(
       name,
       ancestors.map((p) => join(p, 'node_modules/.bin')),
     )
   const python = (name) =>
-    binary(
+    lookup(
       name,
       ancestors.map((p) => join(p, '.venv/bin')),
     )
@@ -84,7 +86,12 @@ function planModule({ cwd, root, keys, files, ancestors }, tasks, checks) {
       add(
         'django test',
         python('python3'),
-        ['manage.py', 'test', '--noinput', ...tests.map((f) => f.slice(2, -3).replaceAll('/', '.'))],
+        [
+          'manage.py',
+          'test',
+          '--noinput',
+          ...tests.map((f) => f.slice(2, -3).replaceAll('/', '.')),
+        ],
         'django',
       )
     else
@@ -104,9 +111,12 @@ function planModule({ cwd, root, keys, files, ancestors }, tasks, checks) {
     else add('eslint', local('eslint'), ['--no-fix', '--', ...scripts], 'eslint')
   }
   if (scripts.length || tsConfigs.length) {
-    const config = ['tsconfig.json', 'tsconfig.app.json', 'tsconfig.build.json', 'jsconfig.json'].find(
-      has,
-    )
+    const config = [
+      'tsconfig.json',
+      'tsconfig.app.json',
+      'tsconfig.build.json',
+      'jsconfig.json',
+    ].find(has)
     if (config || tsConfigs.length || scripts.some((f) => /\.[cm]?tsx?$/.test(f))) {
       const configs =
         config === 'tsconfig.json' && has('tsconfig.app.json')
@@ -164,14 +174,16 @@ function planModule({ cwd, root, keys, files, ancestors }, tasks, checks) {
           ['test', 'spec'].flatMap((k) =>
             ['.js', '.mjs', '.cjs'].flatMap((ext) => {
               const name = basename(f).replace(js, '') + '.' + k + ext
-              return [dirname(f), 'test', 'tests'].map((d) => './' + join(d, name)).filter(has)
+              return [posix.dirname(f), 'test', 'tests']
+                .map((d) => './' + posix.join(d, name))
+                .filter(has)
             }),
           ),
         ),
       ])
       add(
         'node --test',
-        tests.length ? process.execPath : null,
+        tests.length ? lookup('node') : null,
         ['--test', ...tests],
         'js',
         'нет Vitest/Jest или парных тестов',
@@ -180,25 +192,39 @@ function planModule({ cwd, root, keys, files, ancestors }, tasks, checks) {
   }
   const go = files.filter((f) => f.endsWith('.go'))
   if (go.length) {
-    add('gofmt', binary('gofmt'), ['-l', ...go], 'format')
-    const packages = unique(go.map(dirname))
+    add('gofmt', lookup('gofmt'), ['-l', ...go], 'format')
+    const packages = unique(go.map(posix.dirname))
     const flags = ['-buildvcs=false', ...(!stat(join(cwd, 'vendor')) ? ['-mod=readonly'] : [])]
-    add('go vet', binary('go'), ['vet', ...flags, ...packages], 'vet', undefined, 'go')
+    add('go vet', lookup('go'), ['vet', ...flags, ...packages], 'vet', undefined, 'go')
     for (const pkg of packages)
-      add('go test ' + pkg, binary('go'), ['test', ...flags, '-count=1', pkg], 'go', undefined, 'go')
+      add(
+        'go test ' + pkg,
+        lookup('go'),
+        ['test', ...flags, '-count=1', pkg],
+        'go',
+        undefined,
+        'go',
+      )
   }
   if (files.some((f) => f.endsWith('.rs'))) {
-    add('cargo fmt', binary('cargo'), ['fmt', '--', '--check'])
+    add('cargo fmt', lookup('cargo'), ['fmt', '--', '--check'])
     for (const cmd of ['check', 'test'])
-      add('cargo ' + cmd, binary('cargo'), [cmd, '--offline', '--locked'], undefined, undefined, 'cargo')
+      add(
+        'cargo ' + cmd,
+        lookup('cargo'),
+        [cmd, '--offline', '--locked'],
+        undefined,
+        undefined,
+        'cargo',
+      )
   }
   const tf = files.filter((f) => f.endsWith('.tf'))
   if (tf.length)
-    for (const file of tf) add('terraform fmt', binary('terraform'), ['fmt', '-check', file])
+    for (const file of tf) add('terraform fmt', lookup('terraform'), ['fmt', '-check', file])
   for (const file of files.filter((f) => /^Dockerfile(\.|$)/.test(basename(f))))
-    add('hadolint', binary('hadolint'), [file])
+    add('hadolint', lookup('hadolint'), [file])
   if (keys.includes('helm') && files.some((f) => /\.ya?ml$/.test(f)))
-    add('helm lint', binary('helm'), ['lint', '.'])
+    add('helm lint', lookup('helm'), ['lint', '.'])
 }
 
 function stack(file) {
@@ -215,6 +241,8 @@ function stack(file) {
 
 export async function checkFiles(home, files, byDirectory, config) {
   const roots = config.projects.map((p) => resolve(home, p)).sort((a, b) => b.length - a.length)
+  const backend = containerTools(binary)
+  const lookup = backend?.lookup ?? binary
   const snapshots = []
   const tasks = [],
     groups = new Map(),
@@ -229,7 +257,7 @@ export async function checkFiles(home, files, byDirectory, config) {
       stat(file).nlink !== 1 ||
       /[\x00-\x1f]/.test(file) ||
       /(^|\/)(\.git|\.hg|node_modules|\.venv|vendor|dist|coverage|target|__pycache__)(\/|$)/.test(
-        relative(base, file),
+        portable(relative(base, file)),
       )
     ) {
       skip('удалён или вне области проверок')
@@ -256,7 +284,7 @@ export async function checkFiles(home, files, byDirectory, config) {
       tasks.push({
         label: 'gitleaks',
         cwd: cwd ?? dirs[0] ?? base,
-        bin: binary('gitleaks'),
+        bin: lookup('gitleaks'),
         kind: 'secret',
         index: index + 1,
         input,
@@ -289,18 +317,20 @@ export async function checkFiles(home, files, byDirectory, config) {
         files: [],
       })
     }
-    groups.get(groupKey).files.push('./' + relative(cwd, file))
+    groups.get(groupKey).files.push('./' + portable(relative(cwd, file)))
   }
   if (config.checks?.semgrep !== false) {
-    const scan = semgrepTask(home, snapshots)
+    const scan = semgrepTask(home, snapshots, backend?.lookup)
     if (scan) tasks.push(scan)
   }
-  for (const group of groups.values()) planModule(group, tasks, config.checks ?? {})
-  const results = [...skips, ...(await runChecks(tasks))]
+  for (const group of groups.values()) planModule(group, tasks, config.checks ?? {}, lookup)
+  const results = [...skips, ...(await runChecks(tasks, { backend }))]
   if (!results.length) results.push({ cwd: home, status: 'SKIP', label: 'нет применимых проверок' })
   const lines = new Map()
   for (const { cwd, label, status, reason } of results) {
-    const message = [relative(home, cwd) || '.', status, label, reason].filter(Boolean).join(' · ')
+    const message = [portable(relative(home, cwd)) || '.', status, label, reason]
+      .filter(Boolean)
+      .join(' · ')
     lines.set(message, (lines.get(message) ?? 0) + 1)
   }
   return {

@@ -1,3 +1,4 @@
+import { portable, inside } from './paths.mjs'
 import { createHash } from 'node:crypto'
 import { lstatSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -31,7 +32,9 @@ export function queueReview(home, event, config, files) {
     !names.length ||
     !files.some((file) =>
       config.projects.some((p) => {
-        const path = relative(resolve(home, p), file)
+        const root = resolve(home, p)
+        if (!inside(root, file)) return false
+        const path = portable(relative(root, file))
         return path && !/^(\.\.|\.git|vendor|node_modules|\.venv)(\/|$)/.test(path)
       }),
     )
@@ -55,7 +58,8 @@ export function finishReview(home, event, config, gemini) {
   const file = marker(home, event)
   if (!file) return {}
   const stat = lstatSync(file, { throwIfNoEntry: false })
-  if (!stat?.isFile() || stat.size !== 0 || stat.uid !== process.getuid()) return {}
+  if (!stat?.isFile() || stat.size !== 0 || (process.getuid && stat.uid !== process.getuid()))
+    return {}
   try {
     unlinkSync(file)
   } catch (error) {

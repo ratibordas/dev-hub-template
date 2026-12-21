@@ -1,8 +1,9 @@
+import { shell } from './shell.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
-import { join, dirname, resolve } from 'node:path'
+import { join, dirname, resolve, delimiter } from 'node:path'
 import {
   cpSync,
   existsSync,
@@ -37,7 +38,7 @@ function setup(t) {
     const conf = JSON.parse(read(file(claude ? '.claude/settings.json' : '.codex/hooks.json')))
     const command = conf.hooks[event].at(-1).hooks[0].command
     return (input) => {
-      const result = spawnSync('sh', ['-c', command], {
+      const result = shell(command, {
         cwd: root,
         env: { ...process.env, CLAUDE_PROJECT_DIR: root },
         input: JSON.stringify(input),
@@ -61,8 +62,9 @@ test('dry run, empty project and deterministic sync', (t) => {
   init(['--no-claude', '--no-gemini', '--no-qwen'])
   hub('check')
   assert.equal(
-    readdirSync(file('.agents/skills'), { withFileTypes: true }).filter((entry) => entry.isDirectory())
-      .length,
+    readdirSync(file('.agents/skills'), { withFileTypes: true }).filter((entry) =>
+      entry.isDirectory(),
+    ).length,
     18,
   )
   for (const dir of ['.claude', '.qwen', '.gemini']) assert.ok(!existsSync(file(dir)))
@@ -119,7 +121,7 @@ test('separate projects stay untouched, including through an aliased parent', (t
   const { dir, root, file, init, hub } = setup(t)
   const api = join(dir, 'api')
   put(join(api, 'go.mod'), 'module api')
-  symlinkSync(dir, join(dir, 'alias'))
+  symlinkSync(dir, join(dir, 'alias'), 'junction')
   init(['--project', join(dir, 'alias', 'api')])
   assert.deepEqual(readdirSync(api), ['go.mod'])
   assert.match(read(file('.hub/projects.md')), /\.\.\/api/)
@@ -191,7 +193,7 @@ test('broken JSON, collisions and symlinks fail before writing', (t) => {
   put(file('.agents/skills/hub-node/SKILL.md'), 'custom')
   init([], 2)
   rmSync(file('.agents/skills/hub-node/SKILL.md'))
-  symlinkSync(dir, file('.codex'))
+  symlinkSync(dir, file('.codex'), 'junction')
   init([], 2)
   assert.ok(!existsSync(join(dir, 'hooks.json')))
   assert.ok(!existsSync(file('AGENTS.md')))
@@ -400,7 +402,16 @@ test('framework-specific guidance from the first edit stays within the project',
   put(file('widget/package.json'), JSON.stringify({ dependencies: { react: '19' } }))
   put(file('svc/go.mod'), 'module svc')
   const context = hook('SessionStart', {})
-  for (const key of ['python', 'django', 'fastapi', 'typescript', 'node', 'react', 'nextjs', 'go']) {
+  for (const key of [
+    'python',
+    'django',
+    'fastapi',
+    'typescript',
+    'node',
+    'react',
+    'nextjs',
+    'go',
+  ]) {
     assert.ok(context.includes('hub-' + key), key)
     for (const target of ['.agents', '.claude']) {
       const body = read(file(target + '/skills/hub-' + key + '/SKILL.md'))
@@ -423,7 +434,10 @@ test('framework-specific guidance from the first edit stays within the project',
   assert.match(edit('store/app/page.tsx'), /frontend-change-safety/)
   assert.match(edit('store/app/page.tsx'), /hub-react/)
   assert.match(edit('store/app/page.tsx'), /hub-nextjs/)
-  assert.doesNotMatch(edit('widget/src/form.jsx'), /hub-nextjs|hub-typescript|backend-change-safety/)
+  assert.doesNotMatch(
+    edit('widget/src/form.jsx'),
+    /hub-nextjs|hub-typescript|backend-change-safety/,
+  )
   assert.match(edit('svc/service.go'), /hub-go.*-race/)
   assert.ok(existsSync(file('rules/backend-change-safety/references/postgres-ddl.md')))
   assert.ok(existsSync(file('rules/backend-change-safety/references/dbt.md')))

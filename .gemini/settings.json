@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${GEMINI_PROJECT_DIR}/hub.mjs\" hook start gemini",
+            "command": "node -e \"const root=process.env.GEMINI_PROJECT_DIR || process.cwd();if(require('node:fs').existsSync(root+'/.hub/config.json'))import(require('node:url').pathToFileURL(root+'/hub.mjs').href)\" hub.mjs hook start gemini",
             "timeout": 10000
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${GEMINI_PROJECT_DIR}/hub.mjs\" hook edit gemini",
+            "command": "node -e \"const root=process.env.GEMINI_PROJECT_DIR || process.cwd();if(require('node:fs').existsSync(root+'/.hub/config.json'))import(require('node:url').pathToFileURL(root+'/hub.mjs').href)\" hub.mjs hook edit gemini",
             "timeout": 120000
           }
         ],
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${GEMINI_PROJECT_DIR}/hub.mjs\" hook finish gemini",
+            "command": "node -e \"const root=process.env.GEMINI_PROJECT_DIR || process.cwd();if(require('node:fs').existsSync(root+'/.hub/config.json'))import(require('node:url').pathToFileURL(root+'/hub.mjs').href)\" hub.mjs hook finish gemini",
             "timeout": 10000
           }
         ]

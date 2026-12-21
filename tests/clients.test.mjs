@@ -1,3 +1,4 @@
+import { shell } from './shell.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -73,7 +74,14 @@ function setup(t) {
           ...fields,
         }
       : { session_id: 'sid', hook_event_name: event, cwd: root, ...fields }
-    const out = exec('/bin/sh', ['-c', command], ag ? root : managed, JSON.stringify(data))
+    const result = shell(command, {
+      cwd: ag ? root : managed,
+      env: { ...process.env, TMPDIR: temp },
+      input: JSON.stringify(data),
+      encoding: 'utf8',
+    })
+    assert.equal(result.status, 0, result.stderr)
+    const out = result.stdout
     return JSON.parse(out || '{}')
   }
   return { root, file, get, put, wizard, hub, hook, exec, temp }
@@ -135,9 +143,16 @@ for (const id of ['antigravity', 'kimi']) {
         assert.doesNotMatch(msg, /DO_NOT_ECHO|PRIVATE_INPUT/)
         return msg
       }
-      assert.match(edit(true), /FAIL · node --test/)
+      const first = edit(true)
+      const unavailable = first.includes('SKIP · node --test') && process.env.REQUIRE_CHECKS !== '1'
+      assert.match(
+        first,
+        unavailable
+          ? /SKIP · node --test · (Docker|local Docker|start local Docker)/
+          : /FAIL · node --test/,
+      )
       put('api/cost.js', 'module.exports = 2')
-      assert.match(edit(false), /OK · node --test/)
+      assert.match(edit(false), unavailable ? /SKIP · node --test/ : /OK · node --test/)
       if (ag) assert.equal(hook(id, 'Stop', { fullyIdle: false }).decision, 'stop')
       const stop = hook(
         id,

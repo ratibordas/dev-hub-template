@@ -1,3 +1,4 @@
+import { portable } from './paths.mjs'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve, relative } from 'node:path'
 
@@ -156,7 +157,8 @@ export function editHints(path, keys, added) {
     )
       continue
     if (key === 'typescript' && /(?:^|\/)tsconfig[^/]*\.json$/.test(path))
-      hint = 'Проверь extends, references и сборку зависимых пакетов с тем же компилятором, что в CI.'
+      hint =
+        'Проверь extends, references и сборку зависимых пакетов с тем же компилятором, что в CI.'
     hints.push('hub-' + key + ' — ' + hint)
   }
   return hints
@@ -217,7 +219,8 @@ function inspect(dir, files, path, warnings) {
       .map((f) => manifestText(f).replace(/#.*$/gm, ''))
       .join('\n')
       .toLowerCase()
-    const depends = (name) => new RegExp('(?:^|[\\s"\',])' + name + '(?![a-z0-9_.-])', 'm').test(deps)
+    const depends = (name) =>
+      new RegExp('(?:^|[\\s"\',])' + name + '(?![a-z0-9_.-])', 'm').test(deps)
     const run = has('uv.lock') ? 'uv run --frozen ' : has('poetry.lock') ? 'poetry run ' : ''
     const checks = []
     if (/\bpytest\b/.test(deps) || has('pytest.ini')) checks.push(run + 'python -m pytest')
@@ -251,16 +254,24 @@ function inspect(dir, files, path, warnings) {
     if (deps.next) found.nextjs = []
     const pm =
       /^(npm|pnpm|yarn|bun)(?:@|$)/.exec(pkg.packageManager)?.[1] ||
-      (has('pnpm-lock.yaml') ? 'pnpm' : has('yarn.lock') ? 'yarn' : any(/^bun\.lockb?$/) ? 'bun' : null)
+      (has('pnpm-lock.yaml')
+        ? 'pnpm'
+        : has('yarn.lock')
+          ? 'yarn'
+          : any(/^bun\.lockb?$/)
+            ? 'bun'
+            : null)
     found.node = {
       pm,
       scripts: ['lint', 'typecheck', 'type-check', 'check', 'test', 'build'].filter(
-        (k) => typeof pkg.scripts?.[k] === 'string' && !pkg.scripts[k].includes('no test specified'),
+        (k) =>
+          typeof pkg.scripts?.[k] === 'string' && !pkg.scripts[k].includes('no test specified'),
       ),
     }
     if (['vue', 'svelte', '@angular/core', 'nuxt', 'preact', 'solid-js'].some((k) => deps[k]))
       found.frontend = []
-    if (['@nestjs/core', 'fastify', 'express', 'koa', 'hono'].some((k) => deps[k])) found.backend = []
+    if (['@nestjs/core', 'fastify', 'express', 'koa', 'hono'].some((k) => deps[k]))
+      found.backend = []
   }
   if (found.nextjs) found.react = []
   if (found.react) found.frontend = []
@@ -283,7 +294,13 @@ function inspect(dir, files, path, warnings) {
 }
 
 export function scan(root, { projects, depth = 3 }, warnings) {
-  if (!Array.isArray(projects) || !projects.length || !Number.isInteger(depth) || depth < 0 || depth > 6)
+  if (
+    !Array.isArray(projects) ||
+    !projects.length ||
+    !Number.isInteger(depth) ||
+    depth < 0 ||
+    depth > 6
+  )
     throw Error('Проверь projects и depth (0–6) в .hub/config.json')
   const rows = []
   const seen = new Set()
@@ -293,7 +310,7 @@ export function scan(root, { projects, depth = 3 }, warnings) {
     seen.add(dir)
     const entries = readdirSync(dir, { withFileTypes: true })
     const files = entries.filter((e) => e.isFile()).map((e) => e.name)
-    const path = relative(root, dir) || '.'
+    const path = portable(relative(root, dir)) || '.'
     if (/[\x00-\x1f`|]/.test(path)) throw Error('Недопустимый путь проекта')
     const found = inspect(dir, files, path, warnings)
     if (found.node) {
