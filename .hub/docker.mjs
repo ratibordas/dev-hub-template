@@ -51,10 +51,11 @@ const clientEnv = Object.fromEntries(
     ),
   ),
 )
-function probe(docker, args) {
+function probe(docker, args, timeout = 4000) {
   const r = spawnSync(docker, args, {
     encoding: 'utf8',
-    timeout: 6000,
+    timeout,
+    killSignal: 'SIGKILL',
     env: clientEnv,
     windowsHide: true,
   })
@@ -100,17 +101,13 @@ function connect(binary) {
   // Probe the image once. The image must be explicitly prepared by the user.
   const probeCode =
     "const fs=require('node:fs');for(const n of process.argv.slice(1))if(process.env.PATH.split(':').some(d=>{try{fs.accessSync(d+'/'+n,1);return true}catch{return false}})) console.log(n)"
+  // Allow for a cold engine within the 120 s edit hook (4 s context + 18 s probe + 90 s batch).
   const available = new Set(
-    probe(docker, [
-      ...prefix,
-      ...flags,
-      '--entrypoint',
-      'node',
-      image,
-      '-e',
-      probeCode,
-      ...names,
-    ]).split(/\s+/),
+    probe(
+      docker,
+      [...prefix, ...flags, '--entrypoint', 'node', image, '-e', probeCode, ...names],
+      18000,
+    ).split(/\s+/),
   )
   if (!available.has('node')) return skip('start local Docker and prepare ' + image)
   return {
