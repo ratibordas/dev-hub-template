@@ -58,8 +58,8 @@ test('Docker fallback does not execute host tools when isolation is unavailable'
   try {
     process.env.DEV_HUB_RUNNER = 'docker'
     const backend = containerTools(() => undefined)
-    assert.match(backend.skip, /Docker/)
     assert.equal(backend.lookup('node'), undefined)
+    assert.match(backend.skip, /Docker/)
   } finally {
     if (old === undefined) delete process.env.DEV_HUB_RUNNER
     else process.env.DEV_HUB_RUNNER = old
@@ -143,6 +143,15 @@ test('six clients on the host shell discover new projects, handle native paths a
             },
       )
       const cwd = kimi ? join(root, '.hub/kimi') : root
+      if (process.platform === 'win32' && event === 'SessionStart') {
+        const ps = spawnSync(
+          'powershell.exe',
+          ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', command],
+          { cwd, env, input, encoding: 'utf8' },
+        )
+        assert.equal(ps.status, 0, id + ' ' + ps.stderr)
+        assert.match(ps.stdout, /hub-node/, id)
+      }
       const r = shell(command, { cwd, env, input, encoding: 'utf8' })
       assert.equal(r.status, 0, id + ' ' + r.stderr)
       return r.stdout

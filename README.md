@@ -1,230 +1,232 @@
 # Dev Hub
 
-**Одна задача для нескольких репозиториев.** Положи API, фронтенд и фоновые задачи в общую папку. Dev Hub определит стек каждого проекта, подготовит инструкции для агента и запустит подходящие проверки после правок.
+Give a coding agent one task across several repositories. Dev Hub detects the stack in each project, generates relevant skills, runs local checks after edits, and keeps shared requirements in OpenSpec.
 
 **Codex · Claude Code · Gemini CLI · Qwen Code · Google Antigravity · Kimi Code CLI**
 
-> Например, попроси агента изменить фильтрацию заказов в FastAPI и обновить таблицу в Next.js. Хаб подберёт проверки Python для API и TypeScript для интерфейса. Общий контракт и план изменений останутся в OpenSpec, а код и тесты — в своих репозиториях.
+[Quick start](#quick-start) · [Operating systems](#operating-systems) · [Client setup](#client-setup) · [Wizard](#optional-setup-wizard) · [Checks](#checks-by-stack) · [Skills](#skills-and-project-rules) · [Settings](#settings) · [Troubleshooting](#troubleshooting)
 
-| Когда | Что делает Dev Hub |
+Suppose a date filter works in a Next.js table but the FastAPI endpoint drops the end date. Put both projects in the hub and ask the agent to trace the request, fix the contract, and add a regression test. Each project keeps its own Git history and dependencies.
+
+| When | What happens |
 |---|---|
-| Начало сессии | Находит проекты по манифестам, обновляет карту и создаёт скиллы под их стек |
-| Запись файла через поддерживаемый инструмент | Запускает доступные линтеры, проверку типов, связанные тесты, Semgrep и Gitleaks. Показывает успехи, ошибки и пропуски отдельно |
-| Завершение задачи | Запрашивает у того же агента проверку защитных требований и поиск регрессий по Cloudflare guidance и gstack /review |
+| A session starts | The hub scans manifests, updates the [project map](.hub/projects.md), and generates stack-specific skills. |
+| The agent saves a file through a supported tool | The edit hook selects the nearest matching module and runs the available linters, type checks, related tests, and security checks. |
+| The agent finishes the task | The final hook can request one more pass from the same agent to review the edits for regressions and security requirements. |
 
-<details>
-<summary>English quick start</summary>
+## Quick start
 
-Dev Hub is a multi-repository workspace template for six coding agents. It detects project stacks, generates agent skills and runs local checks for changed files. OpenSpec keeps requirements shared across repositories.
+You need **Node.js 22.12 or newer** on the agent's `PATH`. The hub itself uses Node built-ins. Check the [platform requirements](#operating-systems) before running project tools.
 
-1. Use **Use this template** on GitHub or download and extract the ZIP, including hidden folders. Keep Node.js 22.12+ on the client’s `PATH`. The hub uses Node built-ins. Install project tools separately.
-2. Put trusted project folders beside `hub.mjs`. Open the hub root, review the hook commands and grant workspace trust. For Kimi Code CLI, run `node hub.mjs sync` in a copied hub, then `/plugins install ./.hub/kimi` in Kimi once.
-3. Start a new session and ask the agent to show `.hub/projects.md`. Edit a source file with the client’s native editor. Look for `OK`, `FAIL` and `SKIP` in the hook summary. Shell writes can bypass edit hooks.
-4. To create a customized workspace, run `node hub.mjs wizard ../work-hub`. OpenSpec and the shared instructions are included with every selection.
-
-</details>
-
-[Быстрый старт](#быстрый-старт) · [Мастер настройки](#мастер-настройки) · [Antigravity и Kimi](#antigravity-и-kimi) · [Примеры запросов](#примеры-запросов) · [Клиенты и события](#клиенты-и-события) · [Состав](#что-входит) · [Проверки](#проверки-по-стеку) · [Настройки](#настройки) · [Диагностика](#если-что-то-не-работает)
-
-## Быстрый старт
-
-Понадобятся macOS или Linux, **Node.js 22.12+** в `PATH` клиента и один из шести клиентов. Хук — команда, которую клиент запускает при определённом событии. Для генератора хватает Node.js. Линтеры, тестовые зависимости проектов, Semgrep и Gitleaks устанавливаются отдельно.
-
-1. На GitHub выбери **Use this template** для собственного репозитория или **Code → Download ZIP** для локальной копии. Сохрани скрытые папки и назови каталог, например, `work-hub`. Если работаешь в самом шаблоне, пропусти этот шаг.
-2. Помести **доверенные** проекты рядом с `hub.mjs`. У каждого могут быть собственные `.git`, зависимости и локальные инструкции. Если хаб хранится в Git, держи приватные проекты [в соседних каталогах](#варианты-размещения) и проверяй карту проектов перед публикацией.
-3. Открой **корень `work-hub`** в агенте. Проверь три хука — старт, запись и завершение хода. Если хаб уже был открыт до обновления, проверь доверие к новому завершающему хуку. Если клиент запрашивает доверие к папке или хукам, подтверди его после проверки. Настройки доверия у каждого клиента свои.
-4. Для Kimi сначала [подключи локальный плагин](#antigravity-и-kimi). Начни новый чат в этом каталоге. Для обычной работы команды в терминале не нужны.
+1. On GitHub, choose **Use this template** to create a repository or **Code → Download ZIP** for a local copy. Keep the hidden directories when extracting the archive.
+2. Place trusted projects beside `hub.mjs`. If the hub is under version control, consider [keeping the repositories next to the hub](#other-workspace-layouts). Check generated maps and skills for private project names before sharing them.
+3. Open the **hub root** in your coding client. Inspect the hook commands and approve them if the client asks. [Kimi requires a one-time plugin installation](#kimi-code-cli-2x).
+4. Start a new session. The first scan runs automatically once the client enables the hooks. No setup wizard is required.
 
 ```text
-work-hub/                       ← открыть эту папку
+work-hub/                     Open this directory
 ├── hub.mjs
 ├── AGENTS.md
-├── .hub/                       ← настройки, карта и плагин Kimi
-├── .agents/                    ← общие скиллы и хуки Antigravity
+├── .hub/                     Settings, project map, runner and Kimi plugin
+├── .agents/                  Shared skills and Antigravity hooks
 ├── .codex/
 ├── .claude/
 ├── .gemini/
 ├── .qwen/
-├── openspec/                   ← общие требования
+├── openspec/                 Shared requirements and change history
 ├── api/
 │   ├── manage.py
 │   └── pyproject.toml
 └── web/
-    ├── package.json            ← в зависимостях next и react
+    ├── package.json          Includes next and react
     └── tsconfig.json
 ```
 
-**Первое сообщение агенту**
+Try this as your first prompt.
 
-> Покажи проекты из карты хаба. Для каждого назови стек, доступные скиллы и проверки. Отметь, каких инструментов не хватает. Ничего не меняй и не устанавливай.
+> Show me the projects in `.hub/projects.md`. For each one, name the detected stack, open the relevant skill, and tell me which checks are available. Do not edit any files.
 
-В [карте проектов](.hub/projects.md) для примера выше должны появиться `api` с `hub-django` и `web` с `hub-nextjs`. Карта перечисляет возможные команды. Фактические результаты проверок появятся после правки.
+Expect `hub-django` for `api` and `hub-nextjs` for `web` in this example. The map lists possible commands. Actual results appear after an edit. Start another session after adding or removing projects.
 
-Добавил или убрал проект? Начни новую сессию в корне хаба. Если проекты должны остаться на месте, смотри [варианты размещения](#варианты-размещения).
+The CLI prompts, some diagnostics, and several bundled skills are in Russian. You can ask the agent to explain the results in English.
 
-## Antigravity и Kimi
+## Operating systems
+
+The scanner, wizard, skill generator, and review hooks run on the host. Project checks need an isolated environment because tests, plugins, and configuration files can execute code.
+
+| Host | How checks run |
+|---|---|
+| macOS | The default runner uses `/usr/bin/sandbox-exec` when installed. |
+| Linux and WSL 2 | Install Bubblewrap at `/usr/bin/bwrap` and allow user namespaces. In WSL, run the agent, Node.js, and project tools inside the same Linux distribution. |
+| Native Windows | Run the hub with Windows Node.js. Use Docker Desktop in Linux container mode for checks. |
+| Other Node.js hosts | Use a local Docker engine capable of running Linux containers. Client availability varies by OS. |
+
+### Docker setup
+
+Dev Hub uses Docker when the native sandbox executable is absent. To select Docker explicitly, set `DEV_HUB_RUNNER=docker` in the environment that launches your client. This is useful on Linux hosts where Bubblewrap is installed but user namespaces are disabled.
+
+The runner expects a **local** image named `dev-hub-checks:local`. For a small project that uses Node's built-in test runner, prepare it once in a terminal.
+
+```sh
+docker pull node:22-bookworm-slim
+docker tag node:22-bookworm-slim dev-hub-checks:local
+```
+
+For other stacks, build or tag a trusted Linux image containing Node.js and your tools under that name. For example, a Python project might need Python, Ruff, mypy, pytest, and its application dependencies. Include Semgrep and Gitleaks in the image if you want those checks. Use Linux-compatible dependencies. Windows `.exe` files, `.cmd` shims, and native modules built for another OS cannot run in a Linux container.
+
+The hook uses [Docker run](https://docs.docker.com/reference/cli/docker/container/run/) with `--pull=never`, `--network=none`, a read-only filesystem, a temporary `/tmp`, and a [read-only bind mount](https://docs.docker.com/engine/storage/bind-mounts/) for the relevant project. Semgrep receives only temporary snapshots and rules. Gitleaks reads from stdin. Allow Docker to read the project and temporary directories. Remote Docker endpoints are unsupported.
+
+When the local engine or image is unavailable, checks report `SKIP`. The hub never falls back to running project code directly on the host. Keep using trusted repositories and images. Isolation limits writes and network access, but code can still read files exposed to it.
+
+## Client setup
+
+| Client | Configuration | Edit event and tools |
+|---|---|---|
+| [Codex](https://developers.openai.com/codex/hooks/) | `AGENTS.md` and `.codex/hooks.json` | `PostToolUse` for `apply_patch`, `Edit`, `Write` |
+| [Claude Code](https://code.claude.com/docs/en/hooks) | `CLAUDE.md` and `.claude/settings.json` | `PostToolUse` for `Edit`, `MultiEdit`, `Write`, `NotebookEdit` |
+| [Gemini CLI](https://geminicli.com/docs/hooks/reference/) | `GEMINI.md` and `.gemini/settings.json` | `AfterTool` for `write_file`, `replace` |
+| [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/hooks/) | `QWEN.md` and `.qwen/settings.json` | `PostToolUse` for `write_file`, `edit`, `notebook_edit` |
+| [Google Antigravity](https://antigravity.google/docs/hooks/) | `AGENTS.md` and `.agents/hooks.json` | `PostToolUse` for `write_file`, `edit_file` and legacy write tools |
+| [Kimi Code CLI 2.x](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/plugins.html) | `AGENTS.md` and the installed plugin from `.hub/kimi/` | `PostToolUse` for `Write` and `Edit` |
+
+Codex, [Gemini](https://geminicli.com/docs/cli/skills/), [Qwen](https://qwenlm.github.io/qwen-code-docs/en/users/features/skills/), [Antigravity](https://antigravity.google/docs/skills/), and Kimi share `.agents/skills/`. Claude Code uses `.claude/skills/`. If a client caches its skill list before the first scan, the agent can read the generated `SKILL.md` directly.
 
 ### Google Antigravity
 
-1. Открой корень хаба в Antigravity App, IDE или CLI. Проверь содержимое `.agents/hooks.json` и разреши проектные хуки для доверенной папки. В Restricted Mode проектные хуки недоступны.
-2. В CLI открой `/hooks`, в IDE выбери **Customizations → Hooks**. Должна появиться группа `dev-hub` с событиями `SessionStart`, `PostToolUse` и `Stop`. Обнови клиент, если он не поддерживает возврат результата в `PostToolUse`. Google указывает App 2.38.0+ и CLI 1.5.21+ для `overwriteResult`.
-3. Начни новый диалог. Хаб передаст список профилей при старте и добавит сводку проверок к результату редактирования. При обычном завершении после записи `Stop` может запросить одно продолжение для ревью. Отмена пользователем завершает работу без продолжения.
+Open the hub root in Antigravity App, IDE, or CLI. Review `.agents/hooks.json` and trust the workspace. Restricted Mode blocks project hooks. In the CLI, use `/hooks`. In the IDE, open **Customizations → Hooks**. Look for `dev-hub` with `SessionStart`, `PostToolUse`, and `Stop`.
 
-[Хуки Antigravity](https://antigravity.google/docs/hooks/) и [общие скиллы](https://antigravity.google/docs/skills/) работают независимо от `.gemini/settings.json`. Gemini CLI можно использовать в этой же папке.
+The edit hook appends the check summary to the tool result using `overwriteResult`. Google documents support from App 2.38.0 and CLI 1.5.21. Gemini CLI uses its own settings and can share the same workspace.
 
 ### Kimi Code CLI 2.x
 
-[Kimi](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/hooks.html) загружает хуки из конфигурации пользователя или установленного плагина. В хабе подготовлен [локальный плагин](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/plugins.html). Мастер и генератор не меняют настройки в домашнем каталоге.
+[Kimi hooks](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/hooks.html) load from user settings or an installed plugin. Dev Hub prepares a local plugin and leaves your user configuration untouched.
 
-1. Если хаб создал мастер или `init`, переходи к шагу 2. Если скопировал или перенёс папку, попроси агента «Выполни `node hub.mjs sync` из корня хаба для привязки Kimi». Это обновит привязку к текущему пути. После переноса установи новую копию плагина и отключи старую.
-2. Проверь `.hub/kimi/kimi.plugin.json` и `.hub/kimi/run.mjs`. В чате Kimi из корня хаба один раз выполни `/plugins install ./.hub/kimi`. Проверь в `/plugins`, что плагин `dev-hub-…` включён. Начни новую сессию.
-3. Всегда открывай корень этого хаба. Kimi копирует плагин в каталог пользователя. Перед запуском хаба плагин сверяет реальный путь текущей папки с привязкой и пропускает посторонние каталоги. При изменении файлов самого плагина повтори установку. Добавление проектов внутри хаба переустановки не требует.
+1. If you copied, cloned, or moved the hub, run `node hub.mjs sync` from its root to bind the plugin to the current path. The wizard and `init` do this when creating a hub.
+2. Inspect `.hub/kimi/kimi.plugin.json` and `.hub/kimi/run.mjs`. In Kimi chat, run `/plugins install ./.hub/kimi` once. Confirm that `dev-hub-…` is enabled in `/plugins` and start a new session.
+3. Open the hub root for each session. Kimi installs a per-user copy. The launcher checks the actual directory and ignores unrelated projects. Reinstall after moving the hub or updating the plugin itself. Disable the old binding after a move. Adding a project inside the hub requires no reinstall.
 
-Используй локальные сессии. В удалённой сессии Kimi запускает хуки на локальной машине, поэтому проверить такими хуками изменения на удалённом сервере нельзя.
+Use local sessions. In a remote Kimi session the hooks still run on the local machine and cannot verify edits on the remote host.
 
-### Как убедиться, что всё подключено
+## Optional setup wizard
 
-Добавь папку `api` с `package.json` и начни новый чат. Попроси показать профиль `api` из `.hub/projects.md` и открыть `.agents/skills/hub-node/SKILL.md`. После правки встроенным инструментом записи ожидай сводку `OK`, `FAIL` или `SKIP`. При включённом ревью в итоговом ответе попроси показать выводы Cloudflare guidance и gstack /review. Наличие скилла в папке само по себе не подтверждает, что модель его применила.
+Use the wizard to select clients, project directories, scan depth, automatic updates, checks, and review passes. OpenSpec, `AGENTS.md`, and the core skills stay in every workspace.
 
-## Мастер настройки
+> Run hub-wizard in English. Help me set up a separate hub for api and web. Ask one question at a time and show the proposed changes before saving.
 
-**Этот шаг необязателен.** Если подходят настройки по умолчанию, сразу [дай агенту задачу](#примеры-запросов). Хаб не задаёт вопросов при запуске.
-
-Для настройки в чате открой шаблон и напиши
-
-> Запусти hub-wizard. Помоги собрать отдельный хаб для api и web. Задавай по одному вопросу, перед сохранением покажи итог.
-
-[Мастер](.agents/skills/hub-wizard/SKILL.md) предложит выбрать папку, клиентов для нового хаба, корни проектов, глубину поиска, обновление карты, группы локальных проверок и два вида ревью. **OpenSpec, AGENTS.md и базовые скиллы остаются всегда.** В уже созданном хабе сохраняется набор клиентов. Для другого набора выбери новую папку.
-
-Можно пройти те же шаги в терминале из корня шаблона
+Or run the interactive wizard from the template directory.
 
 ```sh
-node hub.mjs wizard
+node hub.mjs wizard ../work-hub
 ```
 
-- В списке клиентов доступны `codex,claude,gemini,qwen,antigravity,kimi`. Например, `gemini,antigravity,kimi` создаст хаб для трёх клиентов. Мастер покажет разовые действия по подключению выбранных клиентов.
-- Для отдельного хаба укажи `../work-hub`. Если проекты лежат рядом с ним, введи `../api, ../web`. Для настройки текущего хаба оставь точку.
-- Enter сохраняет предложенное значение вопроса. Списки вводятся через запятую. Знак `-` отключает все пункты текущего списка проверок или ревью.
-- На последнем шаге проверь путь, стек, клиентов, недостающие инструменты и число изменений. Введи `да` для записи. Enter на этом шаге или `q` на любом шаге завершает диалог без записи. Режим `node hub.mjs wizard ../work-hub --dry-run` всегда заканчивается просмотром.
+- Use `.` for projects inside the hub or a comma-separated list such as `../api,../web`. Paths are relative to the new hub.
+- Choose any combination of `codex,claude,gemini,qwen,antigravity,kimi` when creating a workspace. Existing hubs retain their client selection.
+- Press Enter for a default. Use `-` to disable all items in the current checks or reviews list. Enter `yes` at the final prompt to save. Press Enter there or type `q` to exit without writing.
 
-Например, чтобы запускать только тесты и Semgrep, выбери `tests,semgrep`. Для одного функционального ревью выбери `gstack`. Чтобы оставить все локальные проверки и исключить дополнительный ответ модели, оставь первый список без изменений и введи `-` для ревью.
+For an English-friendly alternative, preview a configuration using JSON. The command works in PowerShell and POSIX shells.
 
-## Примеры запросов
+```sh
+echo '{"agents":["codex","gemini","antigravity"],"checks":["lint","types","tests","semgrep"],"reviews":["gstack"]}' | node hub.mjs wizard ../work-hub --json
+```
 
-Все примеры можно отправить обычным сообщением в любом поддерживаемом клиенте. Подставь имена своих каталогов.
+Add `--apply` to write the same configuration. The [wizard skill](.agents/skills/hub-wizard/SKILL.md) uses this interface. Interactive previews also support `--dry-run`.
 
-| Задача | Что написать агенту |
+## Example prompts
+
+| Goal | Ask the agent |
 |---|---|
-| Разобраться в коде | Покажи, как форма профиля в web передаёт данные в api. Найди обработчик, контракт и тесты. Только объясни. |
-| Найти баги до коммита | Примени hub-find-bugs к локальным изменениям в api и web, включая новые файлы и индекс. Покажи подтверждённые регрессии и способы воспроизведения. Без исправлений. |
-| Исправить баг | После сброса фильтра в web остаётся старая страница списка. Воспроизведи, исправь и добавь регрессионный тест. Проверь поведение при пустой выдаче. |
-| Проверить доступ | Примени hub-security-review к изменению роли редактора. Покажи, где сервер проверяет права и какие тесты подтверждают разрешение и отказ. |
-| Спланировать новую функцию | Подготовь предложение OpenSpec для смены языка в web и сохранения выбора в api. Покажи контракт, сценарии и план. Остановись до реализации. |
-| Проверить результат | Сопоставь правки с требованиями. Покажи по каждому модулю, что прошло, что упало и что осталось без проверки. |
+| Trace a request | Follow the profile form from web to api. Identify the handler, contract, and tests. Explain only. |
+| Review a change | Use hub-find-bugs on staged, unstaged, and new files in api and web. Show confirmed regressions and reproduction steps. Leave the files unchanged. |
+| Fix a bug | Resetting the filter leaves the list on the old page. Reproduce the issue, fix it, and cover an empty result set. |
+| Check permissions | Use hub-security-review on the editor role change. Show where the server enforces access and which tests cover both acceptance and denial. |
+| Plan a feature | Propose an OpenSpec change for selecting a language in web and storing it in api. Show the contract and scenarios. Stop before implementation. |
+| Verify the result | Compare the changes with the requirements. For each module, show which checks passed, failed, or did not run. |
 
-## Что входит
+## Checks by stack
 
-| Компонент | Для чего он нужен |
+The [scanner](.hub/profiles.mjs) reads manifests on startup. The [check planner](.hub/checks.mjs) and [runner](.hub/runner.mjs) run checks after supported edits. One task may touch several modules.
+
+| Stack and common markers | Checks |
 |---|---|
-| [AGENTS.md](AGENTS.md) | Общие правила работы, границы задачи, Git, защита данных и отчёт о проверках |
-| [Карта](.hub/projects.md) и [определение стека](.hub/profiles.mjs) | Связывают каталоги с профилями, например `hub-fastapi`, `hub-go` и `hub-react` |
-| [Скиллы](.agents/skills/) | Инструкции для агента. Базовый набор доступен сразу, профили `hub-<стек>` появляются при обнаружении проекта |
-| [Выбор проверок](.hub/checks.mjs) и [исполнитель](.hub/runner.mjs) | Находят инструменты, группируют изменённые файлы и запускают команды с ограничениями |
-| [SpecOps](SPECOPS.md) и [рабочий процесс](WORKFLOW.md) | Определяют, когда нужны требования, решение владельца, приёмка и архивирование |
-| [Шаблон ревью](rules/review.md) и [план нескольких проектов](rules/build-plan-template.md) | Помогают проверить общий контракт и порядок выпуска |
+| Python, Django, FastAPI · `pyproject.toml`, `requirements*.txt`, `manage.py` | Ruff, Ruff security rules on production files, mypy or Pyright, pytest for changed or matching test files. Django also checks `tests.py` and can use `manage.py test` when pytest is absent. |
+| Node.js, TypeScript, React, Next.js · `package.json`, `tsconfig*.json`, `next.config.*` | ESLint or Biome, `tsc --noEmit` for typed or configured projects, Vitest or Jest for related and directly changed tests. Matching JavaScript tests can fall back to `node --test`. |
+| Go · `go.mod` | `gofmt -l` on changed files, `go vet` and `go test` on affected packages. |
+| Rust · `Cargo.toml` | `cargo fmt` in check mode, `cargo check` and `cargo test` for the module. |
+| Terraform, Dockerfile, Helm | `terraform fmt -check`, Hadolint, or `helm lint` for YAML edits in a chart. |
+| Compose and dbt | Stack guidance only. No automatic Compose or dbt commands. |
+| Python, JavaScript, TypeScript, Go | [Semgrep](https://semgrep.dev/docs/cli-reference) runs the [local rules](.hub/semgrep.yml) on snapshots of edited files. |
+| Text files in any project | [Gitleaks](https://github.com/gitleaks/gitleaks) scans the complete edited file. Git history is outside this check. |
 
-### Какой скилл за что отвечает
+Native checks look for executables in `.venv/bin`, `node_modules/.bin`, and `PATH`. For Semgrep the native runner first checks `~/.local/share/dev-hub/semgrep-1.190.0/bin/semgrep`. See the [Semgrep installation guide](https://semgrep.dev/docs/getting-started/quickstart). The Docker runner uses Linux tools in the image or mounted project. Dev Hub does not install dependencies or execute arbitrary script strings from `package.json`.
 
-В хабе 18 базовых скиллов. Восемь относятся к OpenSpec, один отвечает за мастер настройки, остальные — за качество кода, безопасность и архитектурные решения. Переносимая инструкция для бэкенда лежит отдельно в `rules/`.
+### Reading the result
 
-- [cloudflare-security-audit](.agents/skills/cloudflare-security-audit/SKILL.md) и [gstack-review](.agents/skills/gstack-review/SKILL.md) участвуют в [автоматическом ревью](#автоматическое-ревью).
-- [hub-find-bugs](.agents/skills/hub-find-bugs/SKILL.md) проверяет функциональные регрессии. Учитывает изменения в индексе, рабочей папке и новые файлы. Отделяет новые дефекты от старых и требует пример наблюдаемого сбоя.
-- [hub-review](.agents/skills/hub-review/SKILL.md) сверяет предложение или реализацию с критериями приёмки. [hub-adr](.agents/skills/hub-adr/SKILL.md) помогает зафиксировать архитектурное решение.
-- [backend-change-safety](rules/backend-change-safety/SKILL.md) охватывает API, запросы, транзакции, блокировки и миграции. При наличии персонального `~/.codex/skills/backend-change-safety/SKILL.md` агент берёт его. [frontend-change-safety](.agents/skills/frontend-change-safety/SKILL.md) охватывает состояние интерфейса, доступность, производительность и клиентский контракт.
-- [security-best-practices](.agents/skills/security-best-practices/SKILL.md) и [security-threat-model](.agents/skills/security-threat-model/SKILL.md) — адаптации [OpenAI Skills](https://github.com/openai/skills). Первый применяется к коду по стеку, второй — к изменениям границ доверия.
-- [hub-security-review](.agents/skills/hub-security-review/SKILL.md) дополняет их проверкой защитных требований по [OWASP ASVS](https://owasp.org/www-project-application-security-verification-standard/) и [ECC](https://github.com/affaan-m/ECC/tree/main/skills/security-review). Для прав доступа агент сопоставляет правило с разрешённым и отклонённым действием и проверяет отсутствие нежелательной записи при отказе.
-
-Скиллы читает агент. Попроси «Покажи, какие правила ты применил и чем проверил результат», если нужны доказательства по конкретной правке. Хуки запускают программы из таблицы ниже. Внешние сервисы ревью, публикация комментариев в PR и отправка кода второй модели в хабе не настроены. Передача данных основному провайдеру зависит от выбранного клиента.
-
-### Как работать с OpenSpec
-
-Хаб использует [OpenSpec 2.4.1](https://github.com/Fission-AI/OpenSpec/releases/tag/v2.4.1). Общая точка входа — [openspec](.agents/skills/openspec/SKILL.md). Агент может работать с семью операциями по имени в любом клиенте. Для Claude Code также есть команды `/opsx:*`.
-
-| Ситуация | Порядок работы |
-|---|---|
-| Вопрос или исследование | `openspec-explore` помогает разобраться. Для обычного ответа создавать файлы не нужно |
-| Исправление с прежним контрактом | [Короткий цикл](rules/specops.md#короткий-цикл) с описанием дефекта и проверкой регрессии |
-| Новое поведение | `openspec-propose` готовит предложение, требования, дизайн и задачи в `openspec/changes/<id>/`. При уточнениях используется `openspec-update-change`. После согласования агент переходит к `openspec-apply-change` |
-| Приёмка и архив | `openspec-verify-change` помогает сверить результат. После разрешения на архивирование `openspec-archive-change` переносит принятые требования в `openspec/specs/`. Для ранней синхронизации есть `openspec-sync-specs` |
-
-Для строгой проверки и архива нужен CLI. [Правила выбора версии](SPECOPS.md#cli) учитывают локальную установку. Генерация профилей и автопроверки кода работают отдельно от OpenSpec. Коммиты, отправка изменений, деплой и операции с живыми данными требуют отдельного запроса.
-
-## Автоматическое ревью
-
-1. **После записи** хук проверяет файлы локально. [Semgrep](https://semgrep.dev/docs/cli-reference) получает временные копии исходников без исходных имён и [шесть правил хаба](.hub/semgrep.yml). Они проверяют настройки TLS в Python, JS/TS и Go, подавление ошибок Python, забытый `test.only` и возврат `nil` при ошибке в Go. Проверяется файл целиком. Загрузка правил из сети, отправка метрик и проверка версии отключены. Значение `FAIL` включает идентификатор первого правила, номер файла по порядку записи и строку, если она доступна.
-2. **Перед завершением ответа** после одной или нескольких записей хук один раз продолжает работу того же агента для включённых проходов. В Gemini CLI это `AfterAgent`, в остальных клиентах — `Stop`. Клиент может показать `block`, `deny` или `continue`. Так хук запрашивает продолжение. Это не откат и не запрет записи.
-3. **В итоговом ответе** смотри результаты проходов отдельно от статусов CLI. Если агент не смог выполнить проход, он должен указать причину. Запрос на ревью не считается доказательством его выполнения.
-
-| Проход | Что проверяется | Пределы |
-|---|---|---|
-| [Cloudflare Security Audit](https://github.com/cloudflare/security-audit-skill) · guidance | Сохранение защитных свойств текущей правки, факты из кода и тестов, отличие от прежнего состояния | Локальная адаптация режима guidance. Полный аудит, поиск и воспроизведение уязвимостей не запускаются |
-| [gstack /review](https://github.com/garrytan/gstack/tree/main/review) | Изменения контрактов, порядок вызовов, регрессии и затронутые потребители по [выборке из исходного чек-листа](.agents/skills/gstack-review/checklist.md) | Локальная адаптация только для чтения. Без автоисправлений, других моделей, Git-операций записи и публикации PR |
-
-Для ручного запуска напиши «Примени gstack-review и cloudflare-security-audit к изменениям этой задачи, без правок». Встроенная команда `/review` клиента остаётся без изменений. Полные сторонние комплекты и их исполняемые скрипты не устанавливаются.
-
-Продолжение может расходовать дополнительные токены. Для связи событий хаб создаёт во временном каталоге пустую метку сессии без текста запроса, кода или путей. Завершающий хук забирает её один раз, метки старше шести часов игнорирует. Если клиент не передаёт идентификатор сессии, инструкции ревью возвращаются прямо после записи. При редактировании через shell агент следует [AGENTS.md](AGENTS.md).
-
-## Проверки по стеку
-
-При `SessionStart` хаб читает манифесты и обновляет карту и профили. Тесты проекта при открытии не запускаются. После поддерживаемой записи хук выбирает ближайший подходящий модуль и проверяет сохранённые файлы.
-
-| Проект и признаки | Что запускается при правке |
-|---|---|
-| Python, Django, FastAPI — `pyproject.toml`, `requirements*.txt`, `manage.py` | Ruff, правила безопасности Ruff S для исходников, mypy или Pyright. pytest для изменённых тестов и парных `test_name.py`, `name_test.py`. Для Django учитывается `tests.py`, без pytest возможен `manage.py test` |
-| Node.js, TypeScript, React, Next.js — `package.json`, `tsconfig*.json`, `next.config.*` | ESLint или Biome по файлам. Для TypeScript или проекта с конфигурацией — `tsc --noEmit`. Vitest или Jest ищут связанные тесты. Изменённые тесты запускаются напрямую. Запасной вариант для парных JS-тестов — `node --test` |
-| Go — `go.mod` | `gofmt -l` по файлам, `go vet` и `go test` по затронутым пакетам |
-| Rust — `Cargo.toml` | `cargo fmt` в режиме проверки, `cargo check` и `cargo test` для модуля |
-| Terraform, Dockerfile, Helm | Для `.tf` — `terraform fmt -check`, для Dockerfile — Hadolint, для YAML в чарте — `helm lint` |
-| Compose и dbt | Профили и рекомендации. Отдельные команды Compose и dbt хук не запускает |
-| Python, JavaScript, TypeScript, Go | Semgrep CLI с локальными правилами по сохранённым исходникам |
-| Текстовые файлы во всех проектах | [Gitleaks](https://github.com/gitleaks/gitleaks) проверяет содержимое изменённого файла целиком. История Git в эту проверку не входит |
-
-Хаб ищет уже установленные инструменты в `.venv/bin`, `node_modules/.bin` и `PATH`. Для Semgrep приоритет имеет `~/.local/share/dev-hub/semgrep-1.190.0/bin/semgrep`, затем `PATH`. На другой машине при отсутствии CLI хук покажет `SKIP`. См. [установку Semgrep](https://semgrep.dev/docs/getting-started/quickstart). Хаб не устанавливает зависимости и не выполняет произвольные строки из `package.json`. Связанные тесты покрывают только часть сценариев. Полный набор CI, интеграционные проверки, интерфейс и миграции планируй отдельно.
-
-Например, после правки `api/users.py` хаб ищет рядом `test_users.py` или `users_test.py`, в том числе в `api/tests/`. При правке `web/app/page.tsx` проверка типов может затронуть весь проект из `web/tsconfig.json`. Другие независимые проекты в хабе проверять для этой правки не требуется.
-
-### Как читать результат
-
-Пример ответа хука для изменения в `api/users.py`
+Here is an example summary for `api/users.py`, translated into English.
 
 ```text
 api · OK · ruff
-api · FAIL · mypy · код 1 · строка 24
-api · SKIP · pytest · нет связанных тестов
+api · FAIL · mypy · exit 1 · line 24
+api · SKIP · pytest · no matching tests
 ```
 
-- **OK** — эта команда завершилась успешно.
-- **FAIL** — ошибка, таймаут или возможный секрет. Агент разбирает причину и повторяет проверку после исправления. Хук сохраняет внесённые правки. Значения секретов в чат не вставляй.
-- **SKIP** — проверка не выполнена. В примере нужно отдельно проверить поведение `users.py`, даже если линтер прошёл.
+- **OK** means the command completed successfully. A passing linter covers only its configured rules.
+- **FAIL** means a tool reported a problem, exceeded its time limit, or flagged a possible secret. Edits stay in place. Review the issue, fix it within scope, and rerun the check. Keep secret values out of chat.
+- **SKIP** means the check did not run or did not cover the intended files. In this example, the behavior of `users.py` still needs a test.
 
-Агент получает сводку без полного вывода тестов. Запись через shell может обойти хук. При включённом `autoCheck` [инструкции](AGENTS.md) предписывают агенту запустить `verify` для таких файлов, если разрешены ручные проверки. Ручное сохранение в редакторе не создаёт событие агента. Для такой правки попроси в чате «Проверь api/users.py и web/app/page.tsx через хаб».
+The agent gets a summary without raw test logs. Shell writes such as `cp` can bypass the edit hook. If `autoCheck` is enabled and manual checks are allowed, [AGENTS.md](AGENTS.md) instructs the agent to run `verify` on those files. Saving in a separate editor also produces no agent event. Ask the agent to check the paths or run the following command.
 
-### Клиенты и события
+```sh
+node hub.mjs verify api/users.py web/app/page.tsx
+```
 
-| Клиент | Настройки | Инструменты записи |
-|---|---|---|
-| [Codex](https://developers.openai.com/codex/hooks/) | `AGENTS.md`, `.codex/hooks.json` | `PostToolUse` для `apply_patch`, `Edit`, `Write` |
-| [Claude Code](https://code.claude.com/docs/en/hooks) | `CLAUDE.md`, `.claude/settings.json` | `PostToolUse` для `Edit`, `MultiEdit`, `Write`, `NotebookEdit` |
-| [Gemini CLI](https://geminicli.com/docs/hooks/reference/) | `GEMINI.md`, `.gemini/settings.json` | `AfterTool` для `write_file`, `replace` |
-| [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/hooks/) | `QWEN.md`, `.qwen/settings.json` | `PostToolUse` для `write_file`, `edit`, `notebook_edit` |
-| [Antigravity](https://antigravity.google/docs/hooks/) | `AGENTS.md`, `.agents/hooks.json` | `PostToolUse` для `write_file` и `edit_file`, а также старых имён инструментов записи |
-| [Kimi Code CLI 2.x](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/plugins.html) | `AGENTS.md`, установленный плагин из `.hub/kimi/` | `PostToolUse` для `Write` и `Edit` |
+Related tests cover only part of the application. Plan full CI, integration tests, UI checks, and migration verification separately.
 
-Codex, [Gemini](https://geminicli.com/docs/cli/skills/), [Qwen](https://qwenlm.github.io/qwen-code-docs/en/users/features/skills/), Antigravity и Kimi используют общую `.agents/skills/`. Claude Code получает `.claude/skills/`. Импортировать хуки одного клиента в другой не нужно. Если клиент прочитал список скиллов раньше хука, агент может сразу открыть новый `SKILL.md` с диска.
+## Skills and project rules
 
-## Настройки
+The template includes 18 core skills. The hub adds `hub-<stack>` profiles when it finds matching projects. The portable backend guide lives separately under `rules/`.
 
-Меняй [`.hub/config.json`](.hub/config.json) в корне хаба. Следующий пример соответствует настройкам шаблона.
+| Where to look | What it covers |
+|---|---|
+| [AGENTS.md](AGENTS.md) | Task scope, Git permissions, data handling, and reporting. |
+| [Project map](.hub/projects.md) and [skills](.agents/skills/) | Project locations and the profiles to use for each module. |
+| [hub-find-bugs](.agents/skills/hub-find-bugs/SKILL.md) | Functional regressions in staged, unstaged, and new files. The agent should distinguish new defects from existing issues and show a reproducible failure. |
+| [hub-review](.agents/skills/hub-review/SKILL.md) and [hub-adr](.agents/skills/hub-adr/SKILL.md) | Acceptance criteria and architectural decisions. |
+| [Backend safety](rules/backend-change-safety/SKILL.md) and [frontend safety](.agents/skills/frontend-change-safety/SKILL.md) | API contracts, query load, locks, migrations, UI state, accessibility, and performance. A personal `~/.codex/skills/backend-change-safety/SKILL.md` takes precedence when available. |
+| [security-best-practices](.agents/skills/security-best-practices/SKILL.md) and [security-threat-model](.agents/skills/security-threat-model/SKILL.md) | Stack-specific guidance and trust boundaries adapted from [OpenAI Skills](https://github.com/openai/skills). |
+| [hub-security-review](.agents/skills/hub-security-review/SKILL.md) | Requirements informed by [OWASP ASVS](https://owasp.org/www-project-application-security-verification-standard/) and [ECC](https://github.com/affaan-m/ECC/tree/main/skills/security-review). For access changes, check permitted and denied actions and verify that denial causes no unintended write. |
+| [Review template](rules/review.md) and [multi-project plan](rules/build-plan-template.md) | Cross-project contracts, rollout order, and review evidence. |
+
+### OpenSpec workflow
+
+The hub uses [OpenSpec 2.4.1](https://github.com/Fission-AI/OpenSpec/releases/tag/v2.4.1). Start with the [OpenSpec skill](.agents/skills/openspec/SKILL.md), [SpecOps guide](SPECOPS.md), and [workflow](WORKFLOW.md). The seven operations are available by skill name. Claude Code also includes `/opsx:*` commands.
+
+| Task | Workflow |
+|---|---|
+| Explore a question | Use `openspec-explore`. A question alone requires no new files. |
+| Restore agreed behavior | Follow the [short bug-fix workflow](rules/specops.md). Describe the defect and verify a regression test. |
+| Change behavior | `openspec-propose` prepares requirements, design, and tasks in `openspec/changes/<id>/`. Use `openspec-update-change` for revisions and `openspec-apply-change` after approval. |
+| Verify and archive | `openspec-verify-change` compares the implementation with the requirements. Use `openspec-sync-specs` for early synchronization and `openspec-archive-change` after approval to archive. Accepted specifications live in `openspec/specs/`. |
+
+Strict validation and archiving need the [OpenSpec CLI](SPECOPS.md#cli). Discovery and code checks work independently. Commits, pushes, deployments, and live data changes require separate authorization.
+
+## Automatic review
+
+After a batch of edits, the final hook asks the same agent to perform the enabled reviews. Gemini CLI uses `AfterAgent`. The other clients use `Stop`. A `block`, `deny`, or `continue` response can request another turn. It does not undo edits.
+
+| Pass | Scope |
+|---|---|
+| [Cloudflare Security Audit guidance](.agents/skills/cloudflare-security-audit/SKILL.md) | Checks the protective properties of this change against existing rules, code, and tests. The local adaptation does not perform a full system audit. |
+| [gstack /review](.agents/skills/gstack-review/SKILL.md) | Checks contracts, ordering, regressions, and affected callers using the [bundled checklist](.agents/skills/gstack-review/checklist.md). It makes no automatic fixes or PR comments. |
+
+A continuation can consume additional tokens. The hub creates an empty, single-use marker in the temporary directory. It stores no conversation text, source code, or file paths. Markers expire after six hours. If the client supplies no session ID, the edit hook returns review instructions immediately.
+
+Ask for the evidence behind each finding and the reason for any skipped review. A hook request alone cannot establish that the agent completed a review. You can also ask the agent to apply both skills in read-only mode. The client's own `/review` command stays unchanged.
+
+Semgrep uses six local rules for TLS verification, swallowed errors, focused tests, and ignored Go errors. The hub disables remote rule downloads, metrics, and version checks for this scan. It does not configure a second model or remote review service. Your coding client controls data sent to the primary model provider.
+
+## Settings
+
+Edit [`.hub/config.json`](.hub/config.json) in the hub root. The template ships with these defaults.
 
 ```json
 {
@@ -251,80 +253,72 @@ Codex, [Gemini](https://geminicli.com/docs/cli/skills/), [Qwen](https://qwenlm.g
 }
 ```
 
-- `projects` задаёт корни поиска относительно хаба. Точка означает сам хаб. `depth` задаёт глубину для каждого корня от 0 до 6. При 0 сканируются только сами корни.
-- `autoSync` обновляет карту и профили при старте. `autoCheck` управляет автопроверками после правок и ревью в конце хода. Можно независимо выключить любой режим, заменив `true` на `false`.
-- `checks` выбирает группы локальных проверок. `lint` включает линтеры и форматирование в режиме проверки, `types` — отдельные команды проверки типов, `tests` — тесты. Компиляция Go при запуске тестов сохранится, даже если выключить `types`. `gitleaks` и `semgrep` включаются независимо.
-- В `reviews` можно по отдельности выключить `cloudflare` и `gstack`. Если отключить оба, хук завершения не запросит продолжение.
-- Набор клиентов выбирается при создании. Для временного отключения уже настроенного хука используй настройки самого клиента.
-- Карта, `.hub/generated.json` и сгенерированные `hub-<стек>/SKILL.md` обновляются автоматически. Для своих инструкций создай скилл с отдельным именем. Его файлы хаб не синхронизирует между клиентами.
+- `projects` lists roots relative to the hub. `.` means the hub itself. `depth` ranges from 0 through 6. At 0 the scanner inspects only each root.
+- `autoSync` refreshes the map and skills at startup. `autoCheck` controls edit checks and final reviews.
+- `checks` toggles individual groups. Disabling `types` skips separate type-check commands. Tools such as `go test` still compile code.
+- `reviews` controls each review pass. Set both values to `false` to avoid an extra review turn.
+- Choose clients when creating a hub. Use client settings to pause a hook. Keep custom instructions in a separate skill. Synchronization manages the map, `.hub/generated.json`, and generated stack profiles.
 
-**Ограничения запуска.** Хук обрабатывает до 64 текстовых файлов размером до 1 МиБ каждый. Он пропускает удалённые файлы, ссылки и двоичные данные. На одну команду отводится до 30 секунд, на набор — 90 секунд, на весь хук записи — 120 секунд.
+Each edit hook covers up to 64 text files of at most 1 MiB each. Deleted files, links, and binary data are skipped. The runner budgets up to 30 seconds per command and 90 seconds per batch. The edit hook timeout is 120 seconds.
 
-Тесты, конфигурации и плагины могут исполнять код проекта. На macOS хаб использует `sandbox-exec`, на Linux — `/usr/bin/bwrap`. Сеть ограничена, рабочие файлы доступны для чтения, для записи выделяется временный каталог. Изоляция не гарантирует конфиденциальность доступных файлов. Работай только с доверенными проектами.
+## Other workspace layouts
 
-## Варианты размещения
+Run these commands from the template directory. An existing hub does not need another `init`.
 
-Команды ниже нужны для альтернативной установки. Выполняй их из исходного шаблона. В готовой копии повторять `init` не требуется.
-
-**Проекты уже лежат рядом.** Если `dev-hub-template`, `api` и `web` находятся в одном каталоге, создай рядом с ними `work-hub`. Пути `--project` отсчитываются от создаваемого хаба. Открой `work-hub` в агенте и проверь, разрешён ли клиенту доступ к соседним каталогам.
+**Sibling repositories.** Keep `api` and `web` where they are. Paths passed to `--project` are relative to the new hub. Allow your agent to read the sibling directories.
 
 ```sh
 node hub.mjs init ../work-hub --project ../api --project ../web
 ```
 
-**Один существующий проект.** Сначала посмотри, какие файлы будут созданы. Если список подходит, повтори команду без `--dry-run`.
+**Existing application.** Preview the files first, then apply the setup.
 
 ```sh
 node hub.mjs init ../my-app --dry-run
 node hub.mjs init ../my-app
 ```
 
-По умолчанию выбраны все шесть клиентов. Для исключения отдельных клиентов добавь к обеим командам нужные флаги из списка `--no-claude`, `--no-gemini`, `--no-qwen`, `--no-antigravity`, `--no-kimi`. Чтобы собрать хаб без Codex, используй мастер. Для ручного обновления профилей есть `--no-auto-sync`. Если `README.md` уже занят, руководство сохраняется в `DEV-HUB.md`. Существующие файлы с обоими именами остаются без изменений. Существующий `AGENTS.md` получит ссылку на правила. Сохраняются пользовательские группы хуков, существующие файлы инструкций других клиентов и `openspec/config.yaml`.
+All six clients are selected by default. Available exclusions are `--no-claude`, `--no-gemini`, `--no-qwen`, `--no-antigravity`, and `--no-kimi`. Use the wizard to omit Codex. Pass `--no-auto-sync` to refresh profiles manually.
 
-## Если что-то не работает
+If `README.md` already exists, the installer writes `DEV-HUB.md` when that name is free. It preserves existing client instructions, custom hook groups, and `openspec/config.yaml`. An existing `AGENTS.md` gets a link to the hub rules.
 
-| Симптом | Что проверить |
+## Troubleshooting
+
+| Symptom | What to check |
 |---|---|
-| Antigravity не запускает проверки | Проверь группу `dev-hub`, доверие к папке и доступность Node.js в окружении клиента. Открой именно каталог с `hub.mjs` |
-| В Kimi видны скиллы, хуки молчат | Проверь плагин в `/plugins`. После копирования хаба обнови привязку и установи его заново по [инструкции](#antigravity-и-kimi) |
-| Карта пуста | Открыта папка с `hub.mjs`, у клиента есть Node.js в `PATH`, разрешён `SessionStart`, включён `autoSync`. После подтверждения начни новый чат |
-| Одного проекта нет | Проверь `projects`, `depth`, манифест и JSON в `package.json`. При сканировании пропускаются скрытые каталоги, ссылки, `vendor`, `node_modules` и папки сборки. Большие манифесты могут быть пропущены с предупреждением |
-| Скиллы есть, проверки молчат | Проверь `autoCheck` и событие записи в настройках клиента. Уточни, каким инструментом изменён файл |
-| Нет итогового ревью | Проверь `autoCheck`, `reviews` и разрешение `Stop` или `AfterAgent`. Чтение, ручное сохранение в редакторе и повторное завершение не планируют новый проход |
-| `SKIP` для инструмента или изоляции | Проверь доступность программы из окружения клиента. Для Linux проверь наличие и возможность запуска `bwrap`. Подготовь зависимости проекта по его README |
-| `SKIP` для тестов | Попроси агента найти подходящий тест по коду и CI. Для нетипичной структуры автоматический подбор может не найти пару |
-| Конфликт при синхронизации | Сохрани свои правки отдельно, сравни их с шаблоном и перенеси нужные правила в собственный скилл. Не удаляй файл с конфликтом вслепую |
+| Empty map | Open the directory containing `hub.mjs`. Check Node.js on the client's `PATH`, workspace trust, `SessionStart`, and `autoSync`. Start a fresh session. |
+| Missing project | Check the configured roots, scan depth, and manifests. Hidden folders, symlinks, dependency directories, and build outputs are skipped. Large or malformed manifests can trigger warnings. |
+| Skills appear but checks do not run | Check `autoCheck` and the [edit tool](#client-setup). Ask whether the agent used a shell command. |
+| Antigravity hooks are inactive | Check the `dev-hub` group and workspace trust. For Kimi, check the [installed plugin and directory binding](#kimi-code-cli-2x). |
+| No review | Check `reviews` and the final hook. Read-only sessions and repeated completion events do not schedule another pass. |
+| Isolation or tool skipped | Check the [host requirements](#operating-systems), installed tools, and project dependencies. For Docker, verify the local image tag and Linux container mode. |
+| Tests skipped | Compare the test layout with the project's CI commands. Ask the agent to identify the right test explicitly. |
+| Sync conflict | Keep a copy of your edits. Compare them with the template and move custom instructions into a separate skill before syncing. |
 
-### Команды для диагностики
+### Command reference
 
-Выполняй из корня нужного хаба или попроси агента сделать это.
-
-| Команда | Результат |
+| Command | Result |
 |---|---|
-| `node hub.mjs scan .` | Показывает найденные проекты без записи. Сканирует указанный каталог с глубиной по умолчанию |
-| `node hub.mjs check` | Сверяет карту, скиллы, хуки и архив. Код 0 означает согласованность, 1 — расхождение или проблему со спецификацией, 2 — ошибку конфигурации или конфликт |
-| `node hub.mjs sync --dry-run` | Показывает, что изменится при обновлении карты и профилей |
-| `node hub.mjs sync` | Применяет обновление. Для исчезнувшего профиля удаляется только неизменённый сгенерированный файл |
-| `node hub.mjs verify api/users.py web/app/page.tsx` | Повторяет проверки указанных файлов. Код возврата ненулевой при ошибке или пропуске |
-| `node hub.mjs wizard [папка]` | Настраивает хаб шаг за шагом. Для агента есть `--json` с ответами из stdin, без записи до добавления `--apply` |
-| `node hub.mjs --help` | Показывает синтаксис команд |
+| `node hub.mjs scan .` | Scan the specified directory at the default depth without writing. |
+| `node hub.mjs check` | Check maps, skills, hooks, and archived specs. Exit codes are 0 for consistency, 1 for drift or spec issues, and 2 for invalid configuration or conflicts. |
+| `node hub.mjs sync --dry-run` | Preview changes to generated files. |
+| `node hub.mjs sync` | Refresh generated files. Obsolete profiles are removed only if unchanged. |
+| `node hub.mjs verify api/users.py web/app/page.tsx` | Check specific files. Failures and skips produce a nonzero exit status. |
+| `node hub.mjs wizard [directory]` | Customize setup interactively or pass JSON on stdin with `--json`. |
+| `node hub.mjs --help` | Show command syntax. |
 
 <!-- dev-hub-template-only -->
-## Материалы шаблона
+## Template development
 
-- [Тесты интеграций](tests/) проверяют конфигурации клиентов, обработку событий, запуск локальных инструментов и работу мастера.
-- [Настройки проверок](.hub/config.json) и [локальные правила Semgrep](.hub/semgrep.yml) можно изучить до первого запуска.
-
-- [Обзор 15 репозиториев на GitHub](RESEARCH.md) сравнивает практики безопасной разработки и поиска багов, лицензии и передачу данных. Состав хаба и границы адаптаций приведены выше.
-- [Ревизия исходного dev-hub](AUDIT.md) объясняет происхождение правил и исключённые интеграции.
-- [Лицензия OpenSpec](.hub/OpenSpec-LICENSE) и лицензии скиллов [security-best-practices](.agents/skills/security-best-practices/LICENSE.txt) и [security-threat-model](.agents/skills/security-threat-model/LICENSE.txt) включены в шаблон.
-
-Для проверки интеграций Antigravity и Kimi без аккаунтов запусти `node --test tests/clients.test.mjs`. Тесты передают модельные события командам из сгенерированных конфигураций, проверяют генерацию скиллов, падение и исправление теста проекта, повторное завершение и границы папки Kimi. Они не проверяют загрузку конфигурации приложением или поведение модели в живой сессии.
-
-Для проверки самого шаблона из его корня запусти тесты. Без доступного CLI интеграционный тест OpenSpec будет пропущен.
+Run the [test suite](tests/) from the template root. The OpenSpec integration test needs an executable path in `TEST_OPENSPEC`. Optional integrations may be skipped when their prerequisites are unavailable.
 
 ```sh
-export PATH="$HOME/.local/share/hub-openspec/2.4.1:$PATH"
-TEST_OPENSPEC="$(command -v openspec)" node --test tests/*.test.mjs
+node --test tests/*.test.mjs
 node hub.mjs check
 ```
+
+For example, with OpenSpec 2.4.1 on your PATH in a POSIX shell, run `TEST_OPENSPEC="$(command -v openspec)" node --test tests/*.test.mjs`. In PowerShell, set `$env:TEST_OPENSPEC = (Get-Command openspec).Source` before running the suite.
+
+[Platform tests](tests/platform.test.mjs) exercise the generated hook commands with synthetic events. The [manual GitHub Actions workflow](.github/workflows/platforms.yml) runs on Windows and Linux. [Client tests](tests/clients.test.mjs) cover skill generation, check results, review continuation, and Kimi's directory binding. These tests require no agent accounts and do not measure how a live model uses a skill.
+
+[Research notes](RESEARCH.md) compare security and review projects. The [template audit](AUDIT.md) describes which parts of the original workspace were reused. Bundled components include license notices for [OpenSpec](.hub/OpenSpec-LICENSE), [security-best-practices](.agents/skills/security-best-practices/LICENSE.txt), [security-threat-model](.agents/skills/security-threat-model/LICENSE.txt), [Cloudflare](.agents/skills/cloudflare-security-audit/LICENSE), and [gstack](.agents/skills/gstack-review/LICENSE).

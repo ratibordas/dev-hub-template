@@ -68,6 +68,26 @@ export function containerTools(binary) {
         ? '/usr/bin/bwrap'
         : null
   if (process.env.DEV_HUB_RUNNER !== 'docker' && native && existsSync(native)) return
+  // A docs-only edit or disabled checks should never start a container.
+  let ready
+  return {
+    lookup(...args) {
+      ready ??= connect(binary)
+      return ready.lookup(...args)
+    },
+    get docker() {
+      return ready?.docker
+    },
+    get prefix() {
+      return ready?.prefix
+    },
+    get skip() {
+      return ready?.skip
+    },
+  }
+}
+
+function connect(binary) {
   const skip = (reason) => ({ skip: reason, lookup: () => undefined })
   const docker = binary('docker')
   if (!docker) return skip('Docker unavailable')

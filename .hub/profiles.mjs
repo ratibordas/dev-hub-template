@@ -203,7 +203,7 @@ function inspect(dir, files, path, warnings) {
   const manifestText = (name) => {
     const file = join(dir, name)
     if (statSync(file).size > 1024 * 1024) {
-      const message = 'Манифест больше 1 МиБ — ' + join(path, name)
+      const message = 'Манифест больше 1 МиБ — ' + portable(join(path, name))
       if (!warnings) throw Error(message)
       warnings.push(message)
       return name === 'package.json' ? '{}' : ''
@@ -243,7 +243,7 @@ function inspect(dir, files, path, warnings) {
       if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) throw new SyntaxError()
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error
-      const message = 'Некорректный ' + join(path, 'package.json')
+      const message = 'Некорректный ' + portable(join(path, 'package.json'))
       if (!warnings) throw Error(message)
       warnings.push(message)
       pkg = {}
