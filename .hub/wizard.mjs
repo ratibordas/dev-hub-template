@@ -25,16 +25,42 @@ function list(v) {
     .filter(Boolean)
 }
 function selection(items, all, name, required = false) {
-  if (!Array.isArray(items) || items.some((s) => !all.includes(s)) || (required && !items.length))
+  if (
+    !Array.isArray(items) ||
+    items.some((s) => !all.includes(s)) ||
+    (required && !items.length)
+  )
     throw Error('Проверь ' + name + '. Допустимы ' + all.join(', '))
   return items
 }
 function validateKeys(obj, allowed) {
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw Error('Ожидался объект настроек')
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj))
+    throw Error('Ожидался объект настроек')
   for (const name of Object.keys(obj))
     if (!allowed.includes(name)) throw Error('Неизвестное поле ' + name)
 }
 export function validateConfig(config) {
+  if (
+    config.criticalPaths !== undefined &&
+    (!Array.isArray(config.criticalPaths) ||
+      config.criticalPaths.some(
+        (p) => typeof p !== 'string' || !/^[\w./-]+$/.test(p) || p.includes('..'),
+      ))
+  )
+    throw Error('criticalPaths must be relative path prefixes')
+  if (config.typeProjects !== undefined) {
+    validateKeys(config.typeProjects, Object.keys(config.typeProjects))
+    for (const [key, value] of Object.entries(config.typeProjects))
+      if (
+        !/^[\w./-]+$/.test(key) ||
+        key.includes('..') ||
+        typeof value !== 'string' ||
+        !/^[\w./-]+\.json$/.test(value) ||
+        value.startsWith('/') ||
+        value.includes('..')
+      )
+        throw Error('typeProjects must map local module paths to local JSON files')
+  }
   for (const [section, all] of Object.entries(sections)) {
     if (config[section] === undefined) continue
     validateKeys(config[section], all)
@@ -55,6 +81,8 @@ function configure(existing, answers) {
     'agents',
     'checks',
     'reviews',
+    'criticalPaths',
+    'typeProjects',
   ])
   const base = existing ?? {
     projects: ['.'],
@@ -72,7 +100,14 @@ function configure(existing, answers) {
       )
     Object.assign(result, flags(agents, chosen))
   }
-  for (const key of ['projects', 'depth', 'autoCheck', 'autoSync'])
+  for (const key of [
+    'projects',
+    'depth',
+    'autoCheck',
+    'autoSync',
+    'criticalPaths',
+    'typeProjects',
+  ])
     if (answers[key] !== undefined) result[key] = answers[key]
   for (const [key, all] of Object.entries(sections)) {
     result[key] =
@@ -145,7 +180,9 @@ export async function wizard(args, { load, preview, save }) {
     else {
       if (existing) console.log('Существующий хаб. Сохраняю подключённые клиенты.')
       else answers.agents = await choose('Клиенты', agents, agents, true)
-      console.log('Точка означает сам хаб. Для соседних проектов введи, например, ../api, ../web.')
+      console.log(
+        'Точка означает сам хаб. Для соседних проектов введи, например, ../api, ../web.',
+      )
       answers.projects = await ask(
         'Папки проектов относительно хаба',
         base.projects.join(','),
@@ -159,7 +196,21 @@ export async function wizard(args, { load, preview, save }) {
         if (!/^[0-6]$/.test(s)) throw Error('Нужна цифра от 0 до 6')
         return Number(s)
       })
-      answers.autoSync = await ask('Обновлять карту при старте?', base.autoSync ? 'да' : 'нет', yes)
+      answers.autoSync = await ask(
+        'Обновлять карту при старте?',
+        base.autoSync ? 'да' : 'нет',
+        yes,
+      )
+      answers.criticalPaths = await ask(
+        'Critical path prefixes (comma-separated, - for none)',
+        base.criticalPaths?.join(',') || '-',
+        (v) => (v === '-' ? [] : list(v)),
+      )
+      answers.typeProjects = await ask(
+        'TypeScript project overrides as JSON',
+        JSON.stringify(base.typeProjects ?? {}),
+        JSON.parse,
+      )
       answers.autoCheck = await ask(
         'Автопроверки и ревью при изменениях?',
         base.autoCheck === false ? 'нет' : 'да',

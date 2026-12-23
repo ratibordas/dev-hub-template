@@ -119,7 +119,7 @@ test('step-by-step wizard installs a single client with a sibling project', (t) 
   writeFileSync(join(project, 'go.mod'), 'module sample')
   const output = run(
     ['wizard', root],
-    'nope\nclaude\n../api service\n9\n1\nда\nда\nlint,types\ncloudflare\nда\n',
+    'nope\nclaude\n../api service\n9\n1\nда\n-\n{}\nда\nlint,types\ncloudflare\nда\n',
   )
   assert.match(output, /Сохранено/)
   assert.match(read('.hub/projects.md'), /hub-go/)

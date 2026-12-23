@@ -23,7 +23,7 @@
       {
         "type": "command",
         "command": "node ./hub.mjs hook finish antigravity",
-        "timeout": 10
+        "timeout": 120
       }
     ]
   }

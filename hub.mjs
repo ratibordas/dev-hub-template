@@ -1,4 +1,15 @@
 import { portable } from './.hub/paths.mjs'
+import { dependencyGraph } from './.hub/project-config.mjs'
+import {
+  lockSession,
+  beginSession,
+  sessionState,
+  changeSnapshot,
+  sessionChanges,
+  saveSession,
+} from './.hub/session.mjs'
+import { assessRisk, combineReviews, readiness } from './.hub/evidence.mjs'
+import { rehearse } from './.hub/rehearse.mjs'
 import {
   tools,
   antigravityConfig,
@@ -187,7 +198,7 @@ const clients = {
   },
 }
 
-function hookGroup(id, args, seconds = args.startsWith('edit') ? 120 : 10, legacy = false) {
+function hookGroup(id, args, seconds = args.startsWith('start') ? 10 : 120, legacy = false) {
   const client = clients[id]
   let command
   if (!legacy) {
@@ -226,11 +237,19 @@ function mergeHooks(raw, id, before) {
     const groups = (config.hooks[event] ??= [])
     const group = hookGroup(id, args)
     if (!Array.isArray(groups)) throw Error('Ожидался массив ' + event)
-    const matches = groups.filter((g) => g.hooks?.some((h) => h.command === group.hooks[0].command))
-    if (matches.length > 1) throw Error('Повторяется хук ' + event + ' в ' + clients[id].settings)
+    const matches = groups.filter((g) =>
+      g.hooks?.some((h) => h.command === group.hooks[0].command),
+    )
+    if (matches.length > 1)
+      throw Error('Повторяется хук ' + event + ' в ' + clients[id].settings)
     if (matches.length === 1) {
       const current = matches[0]
       if (isDeepStrictEqual(current, group)) continue
+      if (args === 'finish' && isDeepStrictEqual(current,hookGroup(id,args,10))) {
+        groups[groups.indexOf(current)] = group
+        changed = true
+        continue
+      }
       // Qwen persists a per-command switch in the project settings.
       if (
         id === 'qwen' &&
@@ -340,6 +359,11 @@ function plan(root, init, options, warnings) {
     '.hub/clients.mjs',
     ...(config.kimi ? ['.hub/kimi/run.mjs'] : []),
     '.hub/checks.mjs',
+    '.hub/project-config.mjs',
+    '.hub/migrations.mjs',
+    '.hub/session.mjs',
+    '.hub/evidence.mjs',
+    '.hub/rehearse.mjs',
     '.hub/runner.mjs',
     '.hub/review.mjs',
     '.hub/wizard.mjs',
@@ -348,6 +372,7 @@ function plan(root, init, options, warnings) {
     '.hub/OpenSpec-LICENSE',
     'SPECOPS.md',
     'WORKFLOW.md',
+    'docs/change-checks.md',
     'rules/specops.md',
     'rules/review.md',
     'rules/build-plan-template.md',
@@ -402,7 +427,8 @@ function plan(root, init, options, warnings) {
     const guide = stat(source)?.isFile() ? read(source) : ''
     const footer = guide.indexOf('<!-- dev-hub-template-only -->')
     const name = stat(join(root, 'README.md')) ? 'DEV-HUB.md' : 'README.md'
-    if (footer > 0 && !stat(join(root, name))) set(name, guide.slice(0, footer).trimEnd() + '\n')
+    if (footer > 0 && !stat(join(root, name)))
+      set(name, guide.slice(0, footer).trimEnd() + '\n')
   }
   const agents = get('AGENTS.md')
   if (init && agents === undefined) set('AGENTS.md', read(join(home, 'AGENTS.md')))
@@ -444,7 +470,9 @@ function plan(root, init, options, warnings) {
     const content = generated[name]
     if (old !== undefined && old !== content && previous.files[name] !== digest(old))
       throw Error(
-        'Локальные изменения в ' + name + '. Перенеси их в отдельный скилл или правила перед sync.',
+        'Локальные изменения в ' +
+          name +
+          '. Перенеси их в отдельный скилл или правила перед sync.',
       )
     if (content !== undefined) files[name] = digest(content)
     set(name, content)
@@ -457,12 +485,28 @@ function plan(root, init, options, warnings) {
     else set(settings, mergeHooks(raw, id, previous.keys))
   }
   const scopes = rows.map(({ path, found }) => ({ path, keys: Object.keys(found) }))
+  const graph = dependencyGraph(root, scopes)
+  if (graph.edges.length || graph.unresolved.length)
+    set(
+      mapFile,
+      map +
+        '\n## Local dependencies\n\n' +
+        graph.edges
+          .map(
+            (e) => '- `' + e.consumer + '` consumes `' + e.provider + '` (' + e.source + ')',
+          )
+          .join('\n') +
+        '\nUnresolved relationships: ' +
+        graph.unresolved.length +
+        '\n',
+    )
   set(
     stateFile,
     json({
       keys,
       files,
       scopes,
+      graph,
       codex: config.codex !== false,
       claude: config.claude,
       gemini: config.gemini,
@@ -523,7 +567,9 @@ function changedFiles(input) {
     return files
   }
   let current
-  for (const line of String(input.command ?? input.patch ?? input.input ?? '').split(/\r?\n/)) {
+  for (const line of String(input.command ?? input.patch ?? input.input ?? '').split(
+    /\r?\n/,
+  )) {
     const header = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to):\s*(.+)$/.exec(line)
     if (header) {
       current = header[1]
@@ -540,9 +586,11 @@ async function hook([action, ...files]) {
     action !== 'verify' && ['gemini', 'qwen', 'antigravity', 'kimi'].includes(files[0])
       ? files[0]
       : undefined
-  const raw = action === 'verify' || action === 'start' ? {} : JSON.parse(read(0))
+  const raw = action === 'verify' ? {} : JSON.parse(read(0) || '{}')
   const event = normalizeEvent(client, raw)
   if (client && event.session_id) event.session_id = client + ':' + event.session_id
+  const unlock = lockSession(home,event)
+  try {
   if (action === 'finish') {
     if (client === 'antigravity' && raw.fullyIdle === false && !event.stop_hook_active) {
       console.log(json({ decision: 'stop' }))
@@ -550,6 +598,49 @@ async function hook([action, ...files]) {
     }
     const config = JSON.parse(read(safePath(home, configFile)))
     validateConfig(config)
+    const scopes = JSON.parse(read(safePath(home, stateFile))).scopes
+    const state = sessionState(home, event)
+    let finalReport
+    if (config.autoCheck !== false && state?.data && !event.stop_hook_active) {
+      const { snapshot, warnings } = changeSnapshot(home, config, scopes, undefined, state.data.baseline)
+      const changed = sessionChanges(state.data.baseline, snapshot)
+      const pending = changed.filter((f) => state.data.checked[f] !== snapshot[f])
+      if (pending.length) {
+        const byDirectory = new Map(scopes.map((s) => [resolve(home, s.path), s.keys]))
+        const checks = await checkFiles(home, changed, byDirectory, config)
+        checks.lines.push(...warnings)
+        checks.incomplete ||= warnings.length > 0
+        state.data.checks = checks
+        for (const f of changed) state.data.checked[f] = snapshot[f]
+        delete state.data.reviewEvidence
+        queueReview(home, event, config, pending)
+      }
+      if (warnings.length || state.data.warnings.length) {
+        state.data.checks ??= {lines:[],failed:false,incomplete:true}
+        state.data.checks.incomplete = true
+        state.data.checks.lines.push(...warnings,...state.data.warnings)
+      }
+      if (changed.length) {
+        const risk = assessRisk(
+          changed.map((f) => portable(relative(home, f))),
+          config.criticalPaths,
+        )
+        const expected = ['cloudflare', 'gstack'].filter((k) => config.reviews?.[k] !== false)
+        const report = readiness(
+          state.data.checks ?? { lines: [], incomplete: true },
+          risk,
+          state.data.reviewEvidence ?? combineReviews([], expected),
+        )
+        state.data.version = digest(
+          JSON.stringify(changed.sort().map((f) => [f, snapshot[f]])),
+        )
+        report.version = state.data.version
+        state.data.report = report
+        finalReport = JSON.stringify(report)
+      }
+      saveSession(state, state.data)
+    }
+    if (finalReport) console.error('Dev Hub readiness: ' + finalReport)
     console.log(
       json(
         stopOutput(
@@ -574,8 +665,17 @@ async function hook([action, ...files]) {
         apply(home, changes)
         notice =
           'Хаб обновлён автоматически. Прочитай нужные .agents/skills/hub-*/SKILL.md с диска в этой сессии.'
-      } else notice = 'Манифесты или настройки изменились. Проверь node hub.mjs sync --dry-run.'
+      } else
+        notice = 'Манифесты или настройки изменились. Проверь node hub.mjs sync --dry-run.'
     }
+    const startConfig = JSON.parse(read(safePath(home, configFile)))
+    if (startConfig.autoCheck !== false)
+      beginSession(
+        home,
+        event,
+        startConfig,
+        JSON.parse(read(safePath(home, stateFile))).scopes,
+      )
     const context = [
       'Прочитай AGENTS.md в корне хаба. SpecOps в SPECOPS.md. Карта в .hub/projects.md. До решения и после правок применяй backend-change-safety для сервера и frontend-change-safety для UI.',
       securityGuide,
@@ -661,7 +761,10 @@ async function hook([action, ...files]) {
   const result =
     verify || config.autoCheck === undefined || config.autoCheck === true
       ? await checkFiles(home, edited, byDirectory, config)
-      : { lines: ['SKIP · автоматические проверки отключены в .hub/config.json'], incomplete: true }
+      : {
+          lines: ['SKIP · автоматические проверки отключены в .hub/config.json'],
+          incomplete: true,
+        }
   if (verify) {
     console.log(result.lines.join('\n'))
     if (result.failed || result.incomplete) process.exitCode = 1
@@ -691,14 +794,64 @@ async function hook([action, ...files]) {
                 .slice(0, 5)
                 .join(' | '),
           }),
-          hookSpecificOutput: { hookEventName: editEvent, additionalContext: notes.join('\n') },
+          hookSpecificOutput: {
+            hookEventName: editEvent,
+            additionalContext: notes.join('\n'),
+          },
         }),
       ),
     )
+  } finally {unlock()}
 }
 
 function main() {
   const [cmd, ...args] = process.argv.slice(2)
+  if (cmd === 'rehearse') {
+    if (args.length !== 1) throw Error('Use node hub.mjs rehearse <plan.json>')
+    const file = resolve(args[0])
+    const result = rehearse(dirname(file), JSON.parse(read(file)))
+    console.log(json(result))
+    if (result.some((r) => r.status !== 'OK')) process.exitCode = 1
+    return
+  }
+  if (cmd === 'report' || cmd === 'review-result') {
+    const unlock=lockSession(home,{session_id:args[0]})
+    try {
+    if (args.length !== 1) throw Error('Provide the session ID')
+    const state = sessionState(home, { session_id: args[0] })
+    if (!state?.data) throw Error('No active session snapshot')
+    const activeConfig = JSON.parse(read(safePath(home,configFile)))
+    const expected = ['cloudflare','gstack'].filter(k => activeConfig.reviews?.[k] !== false)
+    if (cmd === 'review-result') {
+      const input = JSON.parse(read(0))
+      if (!state.data.version || input.version !== state.data.version)
+        throw Error('Review version must match the current readiness report')
+      state.data.reviewEvidence = combineReviews(input.reviews,expected)
+      saveSession(state, state.data)
+    }
+    const config = JSON.parse(read(safePath(home, configFile)))
+    const scopes = JSON.parse(read(safePath(home, stateFile))).scopes
+    const { snapshot, warnings } = changeSnapshot(home, config, scopes, undefined, state.data.baseline)
+    const changed = sessionChanges(state.data.baseline, snapshot)
+    const version = digest(JSON.stringify(changed.sort().map((f) => [f, snapshot[f]])))
+    if (version !== state.data.version || warnings.length || state.data.warnings.length) {
+      console.log(json({ ready: false, status: 'Changes need a fresh final check' }))
+      process.exitCode = 1
+      return
+    }
+    const risk = assessRisk(
+      changed.map((f) => portable(relative(home, f))),
+      config.criticalPaths,
+    )
+    const report = readiness(
+      state.data.checks ?? { lines: [], incomplete: true },
+      risk,
+      state.data.reviewEvidence ?? combineReviews([],expected),
+    )
+    console.log(json({ ...report, version }))
+    return
+    } finally {unlock()}
+  }
   if (cmd === 'wizard')
     return wizard(args, {
       load(dir) {

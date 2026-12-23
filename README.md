@@ -1,5 +1,7 @@
 # Dev Hub
 
+For session-wide checks, consumer verification, SQL rehearsals, risk settings and review evidence, read the [change checks guide](docs/change-checks.md).
+
 Give a coding agent one task across several repositories. Dev Hub detects the stack in each project, generates relevant skills, runs local checks after edits, and keeps shared requirements in OpenSpec.
 
 **Codex · Claude Code · Gemini CLI · Qwen Code · Google Antigravity · Kimi Code CLI**

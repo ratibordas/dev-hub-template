@@ -133,8 +133,17 @@ const nextServer = /(?:^|\/)(?:pages\/api\/.*|(?:route|actions?|[^/]+\.server)\.
 
 export function editHints(path, keys, added) {
   const server =
-    keys.includes('nextjs') && (nextServer.test(path) || /^\s*['"]use server['"]\s*;?/m.test(added))
+    keys.includes('nextjs') &&
+    (nextServer.test(path) || /^\s*['"]use server['"]\s*;?/m.test(added))
   const hints = []
+  if (/(?:^|\/)(?:migrations?|drizzle)\//i.test(path))
+    hints.push(
+      'backend-change-safety — migration path: journal, existing data, transaction locks and recovery',
+    )
+  if (/(?:^|\/)(?:auth[^/]*|permissions?|security)(?:\/|\.)/i.test(path))
+    hints.push(
+      'security-threat-model — authorization path: allowed and denied actions, tenant boundaries',
+    )
   for (const key of keys) {
     if (!profiles[key]?.match.test(path)) continue
     if (server && ['frontend', 'react'].includes(key)) continue
@@ -182,7 +191,8 @@ const skip = new Set([
 ])
 
 const manifests = {
-  python: /^(manage\.py|pyproject\.toml|setup\.(py|cfg)|Pipfile|requirements[^/]*\.txt|uv\.lock)$/,
+  python:
+    /^(manage\.py|pyproject\.toml|setup\.(py|cfg)|Pipfile|requirements[^/]*\.txt|uv\.lock)$/,
   typescript: /^tsconfig(?:\.[^/]+)?\.json$/,
   nextjs: /^next\.config\.[mc]?[jt]s$/,
   node: /^package\.json$/,
@@ -265,7 +275,8 @@ function inspect(dir, files, path, warnings) {
       pm,
       scripts: ['lint', 'typecheck', 'type-check', 'check', 'test', 'build'].filter(
         (k) =>
-          typeof pkg.scripts?.[k] === 'string' && !pkg.scripts[k].includes('no test specified'),
+          typeof pkg.scripts?.[k] === 'string' &&
+          !pkg.scripts[k].includes('no test specified'),
       ),
     }
     if (['vue', 'svelte', '@angular/core', 'nuxt', 'preact', 'solid-js'].some((k) => deps[k]))
@@ -287,7 +298,8 @@ function inspect(dir, files, path, warnings) {
   if (any(manifests.rust)) found.rust = ['cargo fmt --check', 'cargo test']
   if (any(manifests.docker)) found.docker = []
   if (any(manifests.compose)) found.docker = ['docker compose config --quiet']
-  if (any(manifests.terraform)) found.terraform = ['terraform fmt -check', 'terraform validate']
+  if (any(manifests.terraform))
+    found.terraform = ['terraform fmt -check', 'terraform validate']
   if (any(manifests.helm)) found.helm = ['helm lint .']
   if (any(manifests.dbt)) found.dbt = ['dbt parse']
   return found
@@ -316,9 +328,14 @@ export function scan(root, { projects, depth = 3 }, warnings) {
     if (found.node) {
       manager = found.node.pm || manager || 'npm'
       found.node = found.node.scripts.map((k) => manager + ' run ' + k)
-      packageProfiles = ['node', 'typescript', 'frontend', 'react', 'nextjs', 'backend'].filter(
-        (k) => found[k],
-      )
+      packageProfiles = [
+        'node',
+        'typescript',
+        'frontend',
+        'react',
+        'nextjs',
+        'backend',
+      ].filter((k) => found[k])
     } else if (found.typescript || found.nextjs) {
       for (const key of packageProfiles ?? []) found[key] ??= []
     }

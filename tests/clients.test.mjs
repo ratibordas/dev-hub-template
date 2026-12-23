@@ -238,7 +238,7 @@ test('six clients by default, opt-outs and step-by-step wizard remain independen
     process.execPath,
     [source, 'wizard', root, '--dry-run'],
     temp,
-    'antigravity,kimi\n\n\n\n\n\n\n',
+    'antigravity,kimi\n\n\n\n\n\n\n\n\n',
   )
   assert.match(preview, /antigravity, kimi/)
   assert.match(preview, /plugins install/)

@@ -29,7 +29,7 @@
           {
             "type": "command",
             "command": "node -e \"const root=process.env.CLAUDE_PROJECT_DIR || process.cwd();if(require('node:fs').existsSync(root+'/.hub/config.json'))import(require('node:url').pathToFileURL(root+'/hub.mjs').href)\" hub.mjs hook finish",
-            "timeout": 10
+            "timeout": 120
           }
         ]
       }

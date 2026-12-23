@@ -1,0 +1,1 @@
+ALTER TABLE sample ADD COLUMN IF NOT EXISTS note text;

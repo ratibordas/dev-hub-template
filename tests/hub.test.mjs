@@ -287,6 +287,7 @@ test('drop projects into the shipped hub and use preloaded hooks on the first tu
     'hub.mjs',
     'SPECOPS.md',
     'WORKFLOW.md',
+    'docs',
     'openspec/config.yaml',
     'rules',
   ]) {

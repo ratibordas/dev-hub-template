@@ -1,0 +1,1 @@
+{"baseline":"baseline.sql","upgrade":"upgrade.sql","seed":"seed.sql","assertions":"assertions.sql","legacy":"legacy.sql","lock":"lock.sql"}

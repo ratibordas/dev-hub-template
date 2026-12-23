@@ -1,6 +1,8 @@
 import { portable, inside } from './paths.mjs'
 import { containerTools } from './docker.mjs'
 import { semgrepTask } from './semgrep.mjs'
+import { typeProject, dependencyGraph, affectedConsumers } from './project-config.mjs'
+import { migrationChecks } from './migrations.mjs'
 import { lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, posix } from 'node:path'
 import { binary, runChecks } from './runner.mjs'
@@ -41,12 +43,12 @@ function pythonTests(files, has, django) {
   return unique(tests)
 }
 
-function planModule({ cwd, root, keys, files, ancestors }, tasks, checks, lookup) {
+function planModule({ cwd, root, keys, files, ancestors, typeOverride, consumer }, tasks, checks, lookup) {
   const has = (name) => cleanFile(join(cwd, name))
   const add = (label, bin, args, kind, skip, cache) => {
     const category = /^(mypy|pyright|tsc|cargo check)/.test(label)
       ? 'types'
-      : /^(pytest|django test|jest|vitest|node --test|go test|cargo test)/.test(label)
+      : /^(pytest|django test|jest|vitest|consumer tests|node --test|go test|cargo test)/.test(label)
         ? 'tests'
         : 'lint'
     if (checks[category] !== false) tasks.push({ label, bin, args, kind, skip, cwd, root, cache })
@@ -110,13 +112,23 @@ function planModule({ cwd, root, keys, files, ancestors }, tasks, checks, lookup
       add('biome', biome, ['lint', ...scripts])
     else add('eslint', local('eslint'), ['--no-fix', '--', ...scripts], 'eslint')
   }
+  if (consumer) {
+    const vitest = local('vitest'), jest = local('jest')
+    if (vitest) add('vitest consumer',vitest,['run','--maxWorkers=2','--no-cache'],'js')
+    else if (jest) add('jest consumer',jest,['--ci','--runInBand','--no-cache'],'js')
+    else add('consumer tests',null,[],null,'no Vitest or Jest available')
+  }
   if (scripts.length || tsConfigs.length) {
-    const config = [
+    const selection = typeProject(cwd, typeOverride)
+    const config = selection.project ?? [
       'tsconfig.json',
       'tsconfig.app.json',
       'tsconfig.build.json',
       'jsconfig.json',
     ].find(has)
+    if (selection.uncertain) add('tsc configuration coverage', null, [], null, 'ambiguous or unavailable CI configuration')
+    if (scripts.some(f => jsTest.test(f)))
+      add('tsc changed test coverage', null, [], null, 'verify excluded tests using the project test configuration')
     if (config || tsConfigs.length || scripts.some((f) => /\.[cm]?tsx?$/.test(f))) {
       const configs =
         config === 'tsconfig.json' && has('tsconfig.app.json')
@@ -248,8 +260,20 @@ export async function checkFiles(home, files, byDirectory, config) {
     groups = new Map(),
     skips = []
   const skip = (reason) => skips.push({ cwd: home, status: 'SKIP', label: 'файл', reason })
+  const scopes = [...byDirectory].map(([dir,keys]) => ({path: portable(relative(home,dir)) || '.',keys}))
+  const graph = dependencyGraph(home,scopes)
+  if (graph.unresolved.length) skip("unresolved local dependency relationships: " + graph.unresolved.length)
+  const changed = new Set(files.map(file => scopes.filter(s => inside(resolve(home,s.path),file)).sort((a,b)=>b.path.length-a.path.length)[0]?.path).filter(Boolean))
+  const affected = affectedConsumers(graph,changed)
+  if (affected.incomplete) skip('consumer traversal limit exceeded')
+  for (const consumer of affected.consumers) {
+    const cwd = resolve(home,consumer), keys = byDirectory.get(cwd)
+    const ancestors=[...byDirectory.keys()].filter(dir=>inside(dir,cwd)).sort((a,b)=>b.length-a.length)
+    groups.set(cwd+'\0consumer',{cwd,root:ancestors.at(-1),keys,files:['./tsconfig.json'],ancestors,typeOverride:config.typeProjects?.[consumer],consumer:true})
+  }
   for (const [index, file] of unique(files).entries()) {
     const base = roots.find((r) => inside(r, file))
+    if (base && realpathSync(base)===base && !stat(file)) skips.push(...migrationChecks(file))
     if (
       !base ||
       realpathSync(base) !== base ||
@@ -268,6 +292,7 @@ export async function checkFiles(home, files, byDirectory, config) {
       continue
     }
     const input = readFileSync(file)
+    skips.push(...migrationChecks(file))
     if (input.includes(0)) {
       skip('двоичный файл')
       continue
@@ -314,6 +339,7 @@ export async function checkFiles(home, files, byDirectory, config) {
         keys: byDirectory.get(cwd),
         root: ancestors.at(-1),
         ancestors,
+        typeOverride: config.typeProjects?.[portable(relative(home,cwd)) || '.'],
         files: [],
       })
     }
@@ -334,6 +360,7 @@ export async function checkFiles(home, files, byDirectory, config) {
     lines.set(message, (lines.get(message) ?? 0) + 1)
   }
   return {
+    details: results.map(r=>({module:portable(relative(home,r.cwd)) || '.',check:r.label==='файл'?'file coverage':r.label==='нет применимых проверок'?'applicable checks':r.label,status:r.status,reason:r.reason ? (r.status==='SKIP'?'Tool unavailable, matching tests absent or coverage requires explicit verification':'Check failed; inspect the selected tool and inputs') : undefined})),
     failed: results.some((r) => r.status === 'FAIL'),
     incomplete: results.some((r) => r.status === 'SKIP'),
     lines: [...lines].map(([s, n]) => (n > 1 ? s + ' ×' + n : s)),

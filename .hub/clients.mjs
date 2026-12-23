@@ -25,7 +25,7 @@ export function antigravityConfig(raw) {
     const handler = {
       type: 'command',
       command: 'node ./hub.mjs hook ' + action + ' antigravity',
-      timeout: action === 'edit' ? 120 : 10,
+      timeout: action === 'start' ? 10 : 120,
     }
     group[event] =
       action === 'edit' ? [{ matcher: matcher(tools.antigravity), hooks: [handler] }] : [handler]
@@ -33,8 +33,11 @@ export function antigravityConfig(raw) {
   if (Object.hasOwn(config, 'dev-hub')) {
     const existing = config['dev-hub']
     if (typeof existing?.enabled === 'boolean') group.enabled = existing.enabled
-    if (!isDeepStrictEqual(existing, group)) throw Error('Изменён dev-hub в .agents/hooks.json')
-    return raw
+    if (isDeepStrictEqual(existing, group)) return raw
+    const legacy = structuredClone(group)
+    legacy.Stop[0].timeout = 10
+    if (!isDeepStrictEqual(existing, legacy)) throw Error('Изменён dev-hub в .agents/hooks.json')
+    return json({ ...config, 'dev-hub': group })
   }
   return json({ ...config, 'dev-hub': group })
 }
@@ -48,7 +51,7 @@ function plugin(scope) {
       event,
       ...(action === 'edit' && { matcher: matcher(tools.kimi) }),
       command: 'node ./run.mjs ' + action + ' ' + scope,
-      timeout: action === 'edit' ? 120 : 10,
+      timeout: action === 'start' ? 10 : 120,
     })),
   }
 }
@@ -60,7 +63,9 @@ export function kimiConfig(raw, scope) {
     if (isDeepStrictEqual(existing, next)) return raw
     // A copied hub gets a new binding. Never overwrite a hand-written manifest.
     const old = / ([a-f0-9]{64})$/.exec(existing?.hooks?.[0]?.command)?.[1]
-    if (!old || !isDeepStrictEqual(existing, plugin(old)))
+    const legacy = old ? plugin(old) : null
+    if (legacy) legacy.hooks.find(h=>h.event==='Stop').timeout = 10
+    if (!old || (!isDeepStrictEqual(existing, plugin(old)) && !isDeepStrictEqual(existing, legacy)))
       throw Error('Конфликт .hub/kimi/kimi.plugin.json')
   }
   return json(next)
